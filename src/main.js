@@ -543,11 +543,28 @@ async function editorHtml(name, file) {
   }
   return ''
 }
-async function openDocEditor(name, file) {
+// File page (Word-style backstage), shared by the document view and the editor
+async function openFileMenu(ctx) {
   try {
-    const html = file ? (await editorHtml(name, file)) || '<p><br></p>' : ''
+    const { openBackstage } = await import('./backstage.js')
+    openBackstage(ctx, {
+      h, db, when, size,
+      openDoc: id => docAction('open', id),
+      newDoc: (name, html) => openDocEditor(name, null, html),
+      browse: async () => {
+        const files = await pickFiles(Object.keys(CATS).map(e => '.' + e).join(','), true)
+        if (!files.length) return
+        await importFiles(files); openViewer(files[0].name, files[0])
+      }
+    })
+  } catch (e) { console.error(e); toast('Could not open the File menu: ' + e.message, 'error') }
+}
+
+async function openDocEditor(name, file, template) {
+  try {
+    const html = file ? (await editorHtml(name, file)) || '<p><br></p>' : template || ''
     const { openEditor } = await import('./editor.js')
-    openEditor({ name, html }, { h, toast, modal, ask, confirmBox, contextMenu, saveDoc, unsaved, LOGO, onClose: refresh })
+    openEditor({ name, html }, { h, toast, modal, ask, confirmBox, contextMenu, saveDoc, unsaved, LOGO, download, fileMenu: openFileMenu, onClose: refresh })
     if (file && ext(name) === 'pdf') toast('The text of this PDF is now editable. Its original layout is not kept.')
   } catch (e) { console.error(e); toast('Could not open the editor: ' + e.message, 'error') }
 }
@@ -885,7 +902,7 @@ function ribbon() {
   let tab = localStorage.getItem('pdfstation.rtab') || 'home'
   if (!RIBBON.some(r => r[0] === tab)) tab = 'home'
   return `<div class="ribbon">
-    <div class="rtabs" role="tablist">${RIBBON.map(([id, label, cls]) => `<button role="tab" class="${cls} ${id === tab ? 'on' : ''}" data-rtab="${id}" aria-selected="${id === tab}">${label}</button>`).join('')}</div>
+    <div class="rtabs" role="tablist"><button class="rfile" data-v="file" aria-haspopup="dialog">File</button>${RIBBON.map(([id, label, cls]) => `<button role="tab" class="${cls} ${id === tab ? 'on' : ''}" data-rtab="${id}" aria-selected="${id === tab}">${label}</button>`).join('')}</div>
     ${RIBBON.map(([id, , cls, items]) => `<div class="rpanel" data-panel="${id}" ${cls ? 'data-pdfonly' : ''} role="toolbar" ${id === tab ? '' : 'hidden'}>${items().join('')}</div>`).join('')}
   </div>`
 }
@@ -1086,7 +1103,7 @@ async function openViewer(name, file) {
   const onKey = k => {
     if (!v.isConnected) return removeEventListener('keydown', onKey)
     const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName), mod = k.ctrlKey || k.metaKey
-    if (k.key === 'Escape' && !document.querySelector('.org,.overlay,.ctx')) q('[data-v=close]').click()
+    if (k.key === 'Escape' && !document.querySelector('.org,.overlay,.ctx,.bstage')) q('[data-v=close]').click()
     if (!isPdf) return
     if (mod && k.key === 'f') { k.preventDefault(); q('#vQ').focus(); q('#vQ').select() }
     if (mod && k.key === 'z' && !typing) undo()
@@ -1133,6 +1150,25 @@ async function openViewer(name, file) {
     }
     if (a === 'save') download(file, name)
     if (a === 'edit') openDocEditor(name, file)
+    if (a === 'file') {
+      const vAct = x => { const b = h('button'); b.dataset.v = x; b.hidden = true; v.append(b); b.click(); b.remove() }
+      const conv = ['pdf2word', 'pdf2text', 'pdf2img', 'compress', 'watermark', 'numbers'].map(id => tools.find(t => t.id === id))
+      openFileMenu({
+        title: name, kind: isPdf ? 'PDF document' : (CATS[ext(name)] || 'File').toLowerCase().replace(/^./, c => c.toUpperCase()) + ' file', start: 'info',
+        info: [['Type', CATS[ext(name)] || ext(name).toUpperCase()], ['Size', size(file.size)], ['Pages', isPdf && pdf ? pdf.numPages : null],
+          ['Annotations', isPdf ? String(anns.length) : null], ['Location', 'Your PDF Station library']],
+        save: isPdf ? { label: 'Save a copy', run: () => vAct('savecopy') } : null,
+        saveAs: [
+          ...(isPdf ? [{ label: 'Save annotated copy', desc: 'Your annotations become part of a new PDF in your library', icon: 'save', run: () => vAct('savecopy') },
+            { label: 'Download annotated PDF', desc: 'Save it on this computer with the annotations', icon: 'fileOut', run: () => vAct('export') }]
+            : [{ label: 'Convert to PDF', desc: 'Make a PDF of this file in your library', icon: 'filePlus', run: () => runTool('topdf') }]),
+          { label: 'Download original', desc: 'Save the file as it is on this computer', icon: 'download', run: () => download(file, name) },
+          ...(EDITABLE.includes(ext(name)) ? [{ label: 'Edit as document', desc: isPdf ? 'Make the text editable (layout is not kept)' : 'Open in the editor', icon: 'edit', run: () => openDocEditor(name, file) }] : [])],
+        print: isPdf ? () => vAct('print') : null,
+        exports: conv.map(t => ({ label: t.name, desc: t.desc, icon: t.icon, run: () => runTool(t.id) })),
+        close: () => vAct('close')
+      })
+    }
     if (a === 'tools') {
       const r = ev.target.closest('[data-v]').getBoundingClientRect()
       const pdfTools = tools.filter(t => t.accept.split(',').includes('.pdf'))

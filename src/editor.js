@@ -31,7 +31,7 @@ const group = (label, rows) => `<div class="egroup"><div class="erows">${rows.ma
  */
 export function openEditor({ name = 'Untitled document', html = '' } = {}, deps) {
   const { h, toast, modal, ask, confirmBox, contextMenu, saveDoc, unsaved, LOGO } = deps
-  let layout = { size: 'A4', orient: 'portrait', margin: 'Normal' }, hf = { header: '', footer: '', pageNum: false }, dirty = false, zoom = 1, saved = null, draftTimer
+  let layout = { size: 'A4', orient: 'portrait', margin: 'Normal' }, hf = { header: '', footer: '', pageNum: false }, dirty = false, lastStats = {}, zoom = 1, saved = null, draftTimer
 
   // offer to restore a document that was not saved (app closed or crashed)
   let draft = null
@@ -51,7 +51,7 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
   </div>
   <div class="ribbon">
     <div class="rtabs" role="tablist">
-      <button role="tab" class="on" data-etab="home">Home</button><button role="tab" data-etab="insert">Insert</button><button role="tab" data-etab="layout">Layout</button>
+      <button class="rfile" data-e="file" aria-haspopup="dialog">File</button><button role="tab" class="on" data-etab="home">Home</button><button role="tab" data-etab="insert">Insert</button><button role="tab" data-etab="layout">Layout</button>
     </div>
     <div class="rpanel" data-epanel="home" role="toolbar">
       ${group('Edit', [ib('undo', 'Undo (Ctrl+Z)', 'data-c="undo"') + ib('redo', 'Redo (Ctrl+Y)', 'data-c="redo"'), ib('clearFmt', 'Clear formatting', 'data-c="removeFormat"')])}
@@ -150,6 +150,7 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
     const last = sheet.lastElementChild, top = sheet.getBoundingClientRect().top
     const used = last ? (last.getBoundingClientRect().bottom - top) / zoom - mm2px(m) : 0
     const pages = Math.max(1, Math.ceil(used / mm2px(ph - 2 * m))) + sheet.querySelectorAll('.pb').length
+    lastStats = { words, pages }
     q('.pnum').textContent = `Page 1 of ${pages}`
     q('#eWords').textContent = `${words} word${words === 1 ? '' : 's'} · about ${pages} page${pages === 1 ? '' : 's'}`
   }
@@ -289,6 +290,11 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
       (hf.footer ? `@bottom-left { content: ${str(hf.footer)}; ${box} }` : '') +
       (hf.pageNum ? `@bottom-right { content: "Page " counter(page) " of " counter(pages); ${box} }` : '')
   }
+  function printDoc() {
+    const fr = Object.assign(document.createElement('iframe'), { srcdoc: fullHtml() }); fr.style.cssText = 'position:fixed;width:0;height:0;border:0'
+    fr.onload = () => { fr.contentWindow.print(); setTimeout(() => fr.remove(), 1000) }
+    document.body.append(fr)
+  }
   const cleanSaved = () => { dirty = false; q('#eState').textContent = 'Saved'; try { localStorage.removeItem(DRAFT) } catch {} }
 
   async function savePdf() {
@@ -336,6 +342,20 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
     const a = e.target.closest('[data-e]')?.dataset.e
     if (!a) return
     if (a === 'close') close()
+    if (a === 'file') deps.fileMenu?.({
+      title: docName(), kind: 'Document', start: 'info',
+      info: [['Words', lastStats.words], ['Pages (about)', lastStats.pages], ['Page size', `${layout.size}, ${layout.orient}`], ['Margins', layout.margin],
+        ['Header', hf.header || 'None'], ['Footer', hf.footer || 'None'], ['Page numbers', hf.pageNum ? 'Yes' : 'No'], ['Status', dirty ? 'Unsaved changes' : 'Saved']],
+      save: { label: 'Save', run: saveWord },
+      saveAs: [
+        { label: 'Word document (.docx)', desc: 'In your library; you can edit it again later', icon: 'fileType', run: saveWord },
+        { label: 'PDF document (.pdf)', desc: 'In your library; ready to share or print', icon: 'fileText', run: savePdf },
+        { label: 'Download as Word', desc: 'Save a .docx on this computer', icon: 'download', run: async () => deps.download(await toDocx(sheet, layout, pageMm(), hf, zoom), docName() + '.docx') },
+        { label: 'Plain text (.txt)', desc: 'Text only, no formatting', icon: 'fileText', run: () => deps.download(new Blob([sheet.innerText], { type: 'text/plain' }), docName() + '.txt') }],
+      print: printDoc,
+      exports: [],
+      close
+    })
     if (a === 'pdf') savePdf()
     if (a === 'save') saveWord()
     if (a === 'image') pickImage()
@@ -352,7 +372,7 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
     if (a === 'zout') setZoom(zoom - .1)
   })
   function onKey(k) {
-    if (!v.isConnected || document.querySelector('.overlay')) return
+    if (!v.isConnected || document.querySelector('.overlay, .bstage')) return
     const mod = k.ctrlKey || k.metaKey
     if (mod && k.key.toLowerCase() === 's') { k.preventDefault(); k.shiftKey ? savePdf() : saveWord() }
     if (mod && k.key.toLowerCase() === 'p') { k.preventDefault(); savePdf() }
