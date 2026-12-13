@@ -153,8 +153,10 @@ function updateAccount(user) {
   const button = document.querySelector('#accountButton')
   if (!button) return
 
-  button.textContent = user ? '👤' : '👤'
-  button.title = user ? user.email : 'Sign in'
+  // keep the SVG icon; only change state and tooltip
+  button.classList.toggle('signed-in', !!user)
+  button.dataset.tip = user ? 'Signed in as ' + user.email : 'Sign in'
+  button.setAttribute('aria-label', button.dataset.tip)
 }
 
 window.refreshAccountButton = async function() {

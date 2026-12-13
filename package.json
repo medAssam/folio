@@ -32,7 +32,9 @@
       "package.json"
     ],
     "win": {
-      "target": ["nsis"],
+      "target": [
+        "nsis"
+      ],
       "icon": "public/pdf-station-logo.png"
     },
     "nsis": {
@@ -52,9 +54,11 @@
     "wait-on": "^8.0.0"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
     "@supabase/supabase-js": "^2.120.0",
     "docx": "^9.0.0",
     "jszip": "^3.10.1",
+    "lucide": "^1.91.0",
     "mammoth": "^1.13.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",

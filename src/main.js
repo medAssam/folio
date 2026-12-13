@@ -1,5 +1,7 @@
 import mammoth from 'mammoth'
+import '@fontsource-variable/inter'
 import './style.css'
+import { icon } from './icons.js'
 import * as XLSX from 'xlsx'
 import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib'
 import * as pdfjs from 'pdfjs-dist'
@@ -9,6 +11,9 @@ import { Document, Packer, Paragraph } from 'docx'
 
 // public/ files must be relative so they load both on a website and from file:// in Electron
 const LOGO = import.meta.env.BASE_URL + 'pdf-station-logo.png'
+
+// apply the saved theme before anything renders (light by default)
+try { document.documentElement.dataset.theme = localStorage.getItem('pdfstation.theme') || 'light' } catch { document.documentElement.dataset.theme = 'light' }
 
 // =====================================================================
 // 1. DATABASE (same IndexedDB name/version as before - your library carries over)
@@ -95,7 +100,7 @@ const select = (id, label, options, def) => ({ id, label, type: 'select', option
 // To add a tool: push an object here. The UI builds itself from it.
 const tools = [
   {
-    id: 'merge', icon: '📚', name: 'Merge PDF', desc: 'Combine several PDFs into one',
+    id: 'merge', icon: 'merge', tone: 0, name: 'Merge PDF', desc: 'Combine several PDFs into one',
     accept: '.pdf', multiple: true, fields: [],
     async run(files) {
       const out = await PDFDocument.create()
@@ -107,7 +112,7 @@ const tools = [
     }
   },
   {
-    id: 'split', icon: '✂️', name: 'Split PDF', desc: 'Split by ranges or into single pages',
+    id: 'split', icon: 'scissors', tone: 1, name: 'Split PDF', desc: 'Split by ranges or into single pages',
     accept: '.pdf', fields: [text('ranges', 'Ranges ("each" = every page)', 'each', '1-3, 4-6, 7')],
     async run([f], o) {
       const src = await loadLib(f), n = src.getPageCount()
@@ -121,7 +126,7 @@ const tools = [
     }
   },
   {
-    id: 'extract', icon: '📑', name: 'Extract Pages', desc: 'Keep only the pages you choose',
+    id: 'extract', icon: 'fileOut', tone: 2, name: 'Extract Pages', desc: 'Keep only the pages you choose',
     accept: '.pdf', fields: [text('pages', 'Pages to keep', '1-3', '1-3, 5')],
     async run([f], o) {
       const src = await loadLib(f)
@@ -129,7 +134,7 @@ const tools = [
     }
   },
   {
-    id: 'delete', icon: '🗑️', name: 'Delete Pages', desc: 'Remove unwanted pages',
+    id: 'delete', icon: 'fileX', tone: 1, name: 'Delete Pages', desc: 'Remove unwanted pages',
     accept: '.pdf', fields: [text('pages', 'Pages to delete', '', '2, 5-7')],
     async run([f], o) {
       const src = await loadLib(f), n = src.getPageCount()
@@ -140,7 +145,7 @@ const tools = [
     }
   },
   {
-    id: 'reorder', icon: '🔀', name: 'Reorder Pages', desc: 'Rearrange or reverse pages',
+    id: 'reorder', icon: 'reorder', tone: 4, name: 'Reorder Pages', desc: 'Rearrange or reverse pages',
     accept: '.pdf', fields: [text('order', 'New order ("reverse" works too)', 'reverse', '3,1,2')],
     async run([f], o) {
       const src = await loadLib(f), n = src.getPageCount()
@@ -152,7 +157,7 @@ const tools = [
     }
   },
   {
-    id: 'rotate', icon: '🔄', name: 'Rotate PDF', desc: 'Rotate all or selected pages',
+    id: 'rotate', icon: 'rotate', tone: 4, name: 'Rotate PDF', desc: 'Rotate all or selected pages',
     accept: '.pdf', fields: [select('angle', 'Rotate clockwise', ['90', '180', '270']), text('pages', 'Pages', 'all')],
     async run([f], o) {
       const src = await loadLib(f)
@@ -163,7 +168,7 @@ const tools = [
     }
   },
   {
-    id: 'watermark', icon: '💧', name: 'Watermark', desc: 'Stamp diagonal text on every page',
+    id: 'watermark', icon: 'droplet', tone: 3, name: 'Watermark', desc: 'Stamp diagonal text on every page',
     accept: '.pdf', fields: [text('text', 'Watermark text', 'CONFIDENTIAL'), num('size', 'Font size', 60), num('opacity', 'Opacity (0-1)', 0.25)],
     async run([f], o) {
       const d = await loadLib(f)
@@ -180,7 +185,7 @@ const tools = [
     }
   },
   {
-    id: 'numbers', icon: '🔢', name: 'Page Numbers', desc: 'Add "Page X of Y" to every page',
+    id: 'numbers', icon: 'hash', tone: 5, name: 'Page Numbers', desc: 'Add "Page X of Y" to every page',
     accept: '.pdf', fields: [select('pos', 'Position', ['bottom-center', 'bottom-right', 'bottom-left']), num('start', 'Start at', 1)],
     async run([f], o) {
       const d = await loadLib(f), font = await d.embedFont(StandardFonts.Helvetica), pages = d.getPages()
@@ -194,7 +199,7 @@ const tools = [
     }
   },
   {
-    id: 'metadata', icon: '🏷️', name: 'Edit Metadata', desc: 'Set title, author and keywords',
+    id: 'metadata', icon: 'tag', tone: 5, name: 'Edit Metadata', desc: 'Set title, author and keywords',
     accept: '.pdf', fields: [text('title', 'Title'), text('author', 'Author'), text('subject', 'Subject'), text('keywords', 'Keywords (comma separated)')],
     async run([f], o) {
       const d = await loadLib(f)
@@ -206,7 +211,7 @@ const tools = [
     }
   },
   {
-    id: 'img2pdf', icon: '🖼️', name: 'Images to PDF', desc: 'JPG, PNG, WEBP → one PDF',
+    id: 'img2pdf', icon: 'images', tone: 3, name: 'Images to PDF', desc: 'JPG, PNG, WEBP → one PDF',
     accept: '.jpg,.jpeg,.png,.webp', multiple: true, fields: [],
     async run(files) {
       const d = await PDFDocument.create()
@@ -222,7 +227,7 @@ const tools = [
     }
   },
   {
-    id: 'pdf2img', icon: '🔁', name: 'PDF to Images', desc: 'Export pages as PNG or JPG (zipped)',
+    id: 'pdf2img', icon: 'fileImage', tone: 2, name: 'PDF to Images', desc: 'Export pages as PNG or JPG (zipped)',
     accept: '.pdf', fields: [select('format', 'Format', ['png', 'jpeg']), num('scale', 'Quality (scale 1-4)', 2)],
     async run([f], o) {
       const pdf = await openPdf(f), zip = new JSZip(), ext = o.format === 'jpeg' ? 'jpg' : 'png'
@@ -234,7 +239,7 @@ const tools = [
     }
   },
   {
-    id: 'compress', icon: '📦', name: 'Compress PDF', desc: 'Shrink size (pages become images)',
+    id: 'compress', icon: 'archive', tone: 0, name: 'Compress PDF', desc: 'Shrink size (pages become images)',
     accept: '.pdf', fields: [num('scale', 'Resolution (1 = small, 2 = sharp)', 1.4), num('quality', 'JPEG quality (0.3-0.9)', 0.6)],
     async run([f], o) {
       const pdf = await openPdf(f), d = await PDFDocument.create(), s = Number(o.scale)
@@ -247,7 +252,7 @@ const tools = [
     }
   },
   {
-    id: 'pdf2text', icon: '📄', name: 'PDF to Text', desc: 'Extract all selectable text',
+    id: 'pdf2text', icon: 'fileText', tone: 5, name: 'PDF to Text', desc: 'Extract all selectable text',
     accept: '.pdf', fields: [],
     async run([f]) {
       const pdf = await openPdf(f), out = []
@@ -257,7 +262,7 @@ const tools = [
     }
   },
   {
-    id: 'pdf2word', icon: '📝', name: 'PDF to Word', desc: 'Text-only .docx (layout is not kept)',
+    id: 'pdf2word', icon: 'fileType', tone: 4, name: 'PDF to Word', desc: 'Text-only .docx (layout is not kept)',
     accept: '.pdf', fields: [],
     async run([f]) {
       const pdf = await openPdf(f), paras = []
@@ -282,11 +287,21 @@ const $ = s => document.querySelector(s)
 const ext = n => n.split('.').pop().toLowerCase()
 const CATS = { pdf: 'PDF', docx: 'WORD', doc: 'WORD', xlsx: 'EXCEL', xls: 'EXCEL', csv: 'CSV',
   pptx: 'POWERPOINT', ppt: 'POWERPOINT', jpg: 'IMAGE', jpeg: 'IMAGE', png: 'IMAGE', webp: 'IMAGE', txt: 'TEXT' }
-const ICONS = { PDF: '📕', WORD: '📝', EXCEL: '📊', CSV: '📊', POWERPOINT: '📽️', IMAGE: '🖼️', TEXT: '📄', FILE: '📁' }
+const TYPE_ICON = { PDF: 'fileText', WORD: 'fileType', EXCEL: 'fileSheet', CSV: 'fileSheet', POWERPOINT: 'slides', IMAGE: 'fileImage', TEXT: 'fileText', FILE: 'file' }
 const cat = n => CATS[ext(n)] || 'FILE'
 const size = b => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(2) + ' MB'
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+// icon button: ib('star', 'Add to starred', 'data-act="fav"')
+const ib = (name, tip, attrs = '', cls = '') => `<button class="ibtn ${cls}" ${attrs} data-tip="${esc(tip)}" aria-label="${esc(tip)}">${icon(name)}</button>`
+const toolTile = (t, sz = 20) => `<span class="tile c${t.tone ?? 0}">${icon(t.icon, sz)}</span>`
+
+function when(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso), now = new Date(), days = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5)
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return days === 0 ? 'Today, ' + time : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
+}
 
 function download(blob, name) {
   const a = h('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click()
@@ -300,23 +315,96 @@ function pickFiles(accept, multiple) {
   })
 }
 
-// Electron has no window.prompt(), so we use our own modal
-function modal(html) {
+// ---------- theme ----------
+function setTheme(t) {
+  document.documentElement.dataset.theme = t
+  try { localStorage.setItem('pdfstation.theme', t) } catch {}
+  const b = $('#themeBtn'); if (!b) return
+  const tip = t === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
+  b.innerHTML = icon(t === 'dark' ? 'sun' : 'moon'); b.dataset.tip = tip; b.setAttribute('aria-label', tip)
+}
+
+// ---------- toasts (instead of alert) ----------
+function toast(msg, type = 'ok') {
+  let box = $('.toasts')
+  if (!box) { box = h('div', 'toasts'); box.setAttribute('role', 'status'); box.setAttribute('aria-live', 'polite'); document.body.append(box) }
+  const t = h('div', 'toast ' + type, icon(type === 'error' ? 'alert' : type === 'info' ? 'info' : 'check') + `<span>${esc(msg)}</span>`)
+  box.append(t)
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300) }, type === 'error' ? 6000 : 3500)
+}
+
+// ---------- tooltips (dark, for every [data-tip]) ----------
+let tipEl = null
+const hideTip = () => { tipEl?.remove(); tipEl = null }
+document.addEventListener('mouseover', e => {
+  const t = e.target.closest?.('[data-tip]')
+  if (!t) return hideTip()
+  if (tipEl && tipEl._for === t) return
+  hideTip(); tipEl = h('div', 'tip'); tipEl.textContent = t.dataset.tip; tipEl._for = t; document.body.append(tipEl)
+  const r = t.getBoundingClientRect(), w = tipEl.offsetWidth, ht = tipEl.offsetHeight
+  let x = r.left + r.width / 2 - w / 2, y = r.bottom + 8
+  if (t.closest('.vrail')) { x = r.right + 8; y = r.top + r.height / 2 - ht / 2 }
+  else if (y + ht > innerHeight - 4 || t.closest('.vfloat')) y = r.top - ht - 8
+  tipEl.style.left = Math.max(4, Math.min(innerWidth - w - 4, x)) + 'px'; tipEl.style.top = y + 'px'
+})
+document.addEventListener('mousedown', hideTip)
+
+// ---------- context menu ----------
+const closeCtx = () => document.querySelectorAll('.ctx').forEach(m => m.remove())
+function contextMenu(x, y, items) { // items: [label, icon, fn, danger?] or '-'
+  closeCtx(); hideTip()
+  const m = h('div', 'ctx'); m.setAttribute('role', 'menu')
+  for (const it of items) {
+    if (it === '-') { m.append(h('hr')); continue }
+    const b = h('button', it[3] ? 'danger' : '', icon(it[1], 16) + `<span>${esc(it[0])}</span>`)
+    b.setAttribute('role', 'menuitem'); b.onclick = () => { closeCtx(); it[2]() }; m.append(b)
+  }
+  document.body.append(m)
+  const r = m.getBoundingClientRect()
+  m.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 8)) + 'px'; m.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 8)) + 'px'
+  const btns = [...m.querySelectorAll('button')]; btns[0]?.focus()
+  m.onkeydown = e => {
+    const i = btns.indexOf(document.activeElement)
+    if (e.key === 'ArrowDown') { e.preventDefault(); btns[(i + 1) % btns.length].focus() }
+    if (e.key === 'ArrowUp') { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length].focus() }
+    if (e.key === 'Escape') closeCtx()
+  }
+}
+addEventListener('mousedown', e => { if (!e.target.closest?.('.ctx')) closeCtx() })
+addEventListener('blur', closeCtx)
+addEventListener('resize', closeCtx)
+
+// ---------- modals (Electron has no window.prompt(), so we use our own) ----------
+function modal(html, onDismiss) {
   const overlay = h('div', 'overlay'), box = h('div', 'modal', html)
+  box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true')
   overlay.append(box); document.body.append(overlay)
-  overlay.addEventListener('mousedown', e => { if (e.target === overlay) overlay.remove() })
-  return { box, close: () => overlay.remove() }
+  const close = () => overlay.remove()
+  const dismiss = () => { close(); onDismiss && onDismiss() }
+  overlay.addEventListener('mousedown', e => { if (e.target === overlay) dismiss() })
+  overlay.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); dismiss() } })
+  box.querySelector('input:not([type=hidden]), select, button')?.focus()
+  return { box, close }
 }
 
 function ask(title, value) {
   return new Promise(res => {
-    const m = modal(`<h3>${esc(title)}</h3><input type="text" id="askIn" value="${esc(value)}">
-      <div class="row"><button class="btn" id="askNo">Cancel</button><button class="btn primary" id="askOk">OK</button></div>`)
+    const m = modal(`<h3>${esc(title)}</h3><input type="text" id="askIn" value="${esc(value)}" aria-label="${esc(title)}">
+      <div class="row"><button class="btn" id="askNo">Cancel</button><button class="btn primary" id="askOk">OK</button></div>`, () => res(null))
     const input = m.box.querySelector('#askIn'); input.focus(); input.select()
     const done = v => { m.close(); res(v) }
     m.box.querySelector('#askOk').onclick = () => done(input.value.trim() || null)
     m.box.querySelector('#askNo').onclick = () => done(null)
-    input.onkeydown = e => { if (e.key === 'Enter') done(input.value.trim() || null); if (e.key === 'Escape') done(null) }
+    input.onkeydown = e => { if (e.key === 'Enter') done(input.value.trim() || null) }
+  })
+}
+
+function confirmBox(title, okLabel = 'OK', danger = false) {
+  return new Promise(res => {
+    const m = modal(`<h3>${esc(title)}</h3>
+      <div class="row"><button class="btn" data-r="0">Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" data-r="1">${esc(okLabel)}</button></div>`, () => res(false))
+    m.box.querySelector('[data-r="1"]').focus()
+    m.box.onclick = e => { const r = e.target.closest('[data-r]'); if (r) { m.close(); res(r.dataset.r === '1') } }
   })
 }
 
@@ -330,128 +418,207 @@ async function saveFile(file) {
 // ==========================================
 $('#app').innerHTML = `
 <div class="app">
- <aside class="sidebar">
-  <div class="sidebar-brand">
-    <img src="${LOGO}" alt="PDF Station">
-  </div>
-    <nav>
-      <a href="#" data-view="dashboard">🏠 Dashboard</a>
-      <a href="#" data-view="tools">🧰 All Tools</a>
-      <a href="#" data-view="documents">📁 My Documents</a>
-      <a href="#" data-view="favorites">⭐ Favorites</a>
-      <a href="#" data-view="recent">🕒 Recent</a>
+  <header class="topbar">
+    <div class="brand"><img src="${LOGO}" alt=""><span>PDF <b>Station</b></span></div>
+    <nav class="toptabs" aria-label="Main">
+      <button data-view="dashboard">Home</button>
+      <button data-view="tools">Tools</button>
     </nav>
-  </aside>
-    <main class="content">
-    <header>
-      <div class="hero-text">
-       <h1 id="pageTitle"></h1>
-      <p id="pageDescription"></p>
-      </div>
-
-     <div class="header-actions">
-      <button id="accountButton" title="Sign in or manage account">👤</button>
-      <button id="importBtn">+ Import Files</button>
-     </div>
-      </header>
-    <section class="stats">
-      <div class="card"><p>Documents Stored</p><h2 id="totalDocuments">0</h2></div>
-      <div class="card"><p>Favorite Documents</p><h2 id="totalFavorites">0</h2></div>
-      <div class="card"><p>Recently Accessed</p><h2 id="totalRecent">0</h2></div>
-    </section>
-    <section class="popular-tools" id="toolsSection">
-      <h2 id="toolsTitle">Popular PDF Tools</h2>
-      <p>Pick a tool, choose your files, done.</p>
-      <div class="tools-grid" id="toolsGrid"></div>
-    </section>
-    <section class="documents" id="docsSection">
-      <div class="section-heading"><h2 id="sectionTitle"></h2><p id="sectionDescription"></p></div>
-      <input type="text" id="searchInput" placeholder="Search by document name...">
-      <div id="documentList"></div>
-    </section>
-  </main>
+    <div class="topsearch">${icon('search', 16)}<input type="search" id="searchInput" placeholder="Search files and tools" aria-label="Search files and tools"></div>
+    <div class="top-actions">
+      ${ib('moon', 'Switch to dark theme', 'id="themeBtn"')}
+      ${ib('user', 'Sign in', 'id="accountButton"')}
+      <button class="btn primary" id="importBtn">${icon('open', 16)}Open file</button>
+    </div>
+  </header>
+  <div class="shell">
+    <aside class="sidebar">
+      <nav aria-label="Library">
+        <a href="#" data-view="dashboard">${icon('home')}<span>Home</span></a>
+        <div class="nav-label">Files</div>
+        <a href="#" data-view="recent">${icon('clock')}<span>Recent</span><b class="count" id="totalRecent">0</b></a>
+        <a href="#" data-view="favorites">${icon('star')}<span>Starred</span><b class="count" id="totalFavorites">0</b></a>
+        <a href="#" data-view="documents">${icon('files')}<span>Your files</span><b class="count" id="totalDocuments">0</b></a>
+        <div class="nav-label">Work</div>
+        <a href="#" data-view="tools">${icon('tools')}<span>All tools</span></a>
+      </nav>
+      <div class="side-foot">${icon('info', 16)}<span>Your files stay on this computer.</span></div>
+    </aside>
+    <main class="content" id="main">
+      <div class="page-head"><h1 id="pageTitle"></h1><p id="pageDescription"></p></div>
+      <section id="toolsSection" aria-labelledby="toolsTitle">
+        <div class="section-head"><div><h2 id="toolsTitle"></h2></div><a href="#" class="more" data-view="tools" id="allToolsLink">See all tools ${icon('arrow', 14)}</a></div>
+        <div class="tools-grid" id="toolsGrid"></div>
+      </section>
+      <section id="docsSection" aria-labelledby="sectionTitle">
+        <div class="section-head"><div><h2 id="sectionTitle"></h2><p id="sectionDescription"></p></div></div>
+        <div class="dropzone" id="dropzone">${icon('cloudUpload', 32)}<div><b>Drop files here to add them</b>PDF, Word, Excel, PowerPoint, images and text</div><button class="btn" id="browseBtn">${icon('plus', 16)}Choose files</button></div>
+        <div id="documentList"></div>
+      </section>
+    </main>
+  </div>
+  <div class="drop-veil"><div>${icon('cloudUpload', 48)}Drop to add to your library</div></div>
 </div>`
+
+setTheme(document.documentElement.dataset.theme || 'light')
+$('#themeBtn').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')
 $('#accountButton').onclick = () => {
   if (window.openAuthModal) window.openAuthModal()
+  else toast('Sign-in is not available right now.', 'info')
 }
 
 if (window.refreshAccountButton) window.refreshAccountButton()
 
 const PAGES = {
-  dashboard: ['Your documents. Simplified.', 'View, edit, convert and organize every file in one workspace.', 'Your Document Library', 'Everything you need, organized in one place.'],
-  tools: ['All PDF Tools', 'Merge, split, convert, compress, stamp and more.', '', ''],
-  documents: ['Your Documents', 'Your entire collection, always within reach.', 'All Documents', 'Browse and manage your files.'],
-  favorites: ['Your Favorites', 'Your most important documents.', 'Favorite Documents', 'Your selected documents.'],
-  recent: ['Pick Up Where You Left Off', 'Documents you opened recently.', 'Recently Accessed', 'Your latest activity.']
+  dashboard: ['Welcome back', 'Open, sign, organise and convert your documents.', 'Your files', 'Most recent first. Right-click a file for more options.'],
+  tools: ['All tools', 'Merge, split, convert, compress, stamp and more.', '', ''],
+  documents: ['Your files', 'Every document in your library.', 'All documents', ''],
+  favorites: ['Starred', 'The documents you starred.', 'Starred documents', ''],
+  recent: ['Recent', 'Documents you opened recently.', 'Recently opened', '']
 }
 let view = 'dashboard', query = ''
 
 // ==========================================
 // library
 // ==========================================
+const thumbCache = new Map()
+let thumbQueue = Promise.resolve()
+function loadThumb(d, el) {
+  const k = d.id + ':' + d.size
+  const set = src => { el.classList.add('has-img'); el.innerHTML = `<img src="${src}" alt="">` }
+  if (thumbCache.has(k)) return set(thumbCache.get(k))
+  thumbQueue = thumbQueue.then(async () => {
+    if (!el.isConnected) return
+    try {
+      const pdf = await openPdf(d.file), p = await pdf.getPage(1)
+      const c = await renderPage(pdf, 1, 96 / p.getViewport({ scale: 1 }).width)
+      thumbCache.set(k, c.toDataURL('image/jpeg', .75)); pdf.destroy()
+      if (el.isConnected) set(thumbCache.get(k))
+    } catch { /* keep the type icon */ }
+  })
+}
+
 async function refresh() {
   const docs = await db.all()
   $('#totalDocuments').textContent = docs.length
   $('#totalFavorites').textContent = docs.filter(d => d.isFavorite).length
   $('#totalRecent').textContent = docs.filter(d => d.lastOpened).length
 
+  const recency = d => new Date(d.lastOpened || d.addedAt || 0)
   let list = docs
+  if (view === 'dashboard') list = [...docs].sort((a, b) => recency(b) - recency(a))
+  if (view === 'documents') list = [...docs].sort((a, b) => new Date(b.addedAt || 0) - new Date(a.addedAt || 0))
   if (view === 'favorites') list = docs.filter(d => d.isFavorite)
   if (view === 'recent') list = docs.filter(d => d.lastOpened).sort((a, b) => new Date(b.lastOpened) - new Date(a.lastOpened))
   list = list.filter(d => d.name.toLowerCase().includes(query))
 
   const box = $('#documentList'); box.innerHTML = ''
-  if (!list.length) return void (box.innerHTML = '<p>No documents found.</p>')
+  if (!list.length) {
+    const msg = query ? `No files match "${esc(query)}".` : view === 'favorites' ? 'Star a file to see it here.' : view === 'recent' ? 'Files you open will show up here.' : 'No files yet. Open or drop a file to get started.'
+    return void (box.innerHTML = `<div class="empty">${icon(view === 'favorites' ? 'star' : 'files', 40)}<span>${msg}</span></div>`)
+  }
+  box.innerHTML = `<div class="list-head"><span></span><span>Name</span><span>Size</span><span class="col-date">${view === 'documents' ? 'Added' : 'Opened'}</span><span></span></div>`
   for (const d of list) {
     const c = d.category || cat(d.name), item = h('div', 'document-item')
-    item.dataset.id = d.id
-    item.innerHTML = `<span>${ICONS[c]} ${esc(d.name)}</span><small style="color:#999;min-width:110px">${c} · ${size(d.size)}</small>
-      <button class="favorite-btn" data-act="fav">${d.isFavorite ? '⭐' : '☆'}</button>
-      <button class="open-btn" data-act="open">Open</button>
-      ${ext(d.name) === 'pdf' ? '<button class="rename-btn" data-act="org">Pages</button>' : ''}
-      <button class="rename-btn" data-act="rename">Rename</button>
-      <button class="delete-btn" data-act="del">Delete</button>`
+    item.dataset.id = d.id; item.tabIndex = 0; item.setAttribute('aria-label', d.name)
+    item.innerHTML = `<div class="thumb t-${c}">${icon(TYPE_ICON[c], 20)}</div>
+      <div class="doc-name"><b title="${esc(d.name)}">${esc(d.name)}</b><small>${c}</small></div>
+      <div class="doc-meta">${size(d.size)}</div>
+      <div class="doc-meta doc-date">${when(view === 'documents' ? d.addedAt : d.lastOpened || d.addedAt)}</div>
+      <div class="doc-actions">
+        ${ib('star', d.isFavorite ? 'Remove from starred' : 'Add to starred', 'data-act="fav"', d.isFavorite ? 'starred' : '')}
+        ${ib('open', 'Open', 'data-act="open"')}
+        ${ext(d.name) === 'pdf' ? ib('layers', 'Organize pages', 'data-act="org"') : ''}
+        ${ib('rename', 'Rename', 'data-act="rename"')}
+        ${ib('trash', 'Delete', 'data-act="del"', 'danger')}
+      </div>`
     box.append(item)
+    if (c === 'PDF') loadThumb(d, item.querySelector('.thumb'))
   }
 }
 
-$('#documentList').addEventListener('click', async e => {
-  const act = e.target.dataset.act, item = e.target.closest('.document-item')
-  if (!act || !item) return
-  const doc = await db.get(Number(item.dataset.id))
+async function docAction(act, id) {
+  const doc = await db.get(id)
   if (!doc) return
   if (act === 'fav') { doc.isFavorite = !doc.isFavorite; await db.put(doc) }
-  if (act === 'del') await db.del(doc.id)
+  if (act === 'del') {
+    if (!(await confirmBox(`Delete "${doc.name}" from your library?`, 'Delete', true))) return
+    await db.del(doc.id); toast('File deleted')
+  }
   if (act === 'org') return openOrganizer(doc.name, doc.file)
+  if (act === 'download') return download(doc.file, doc.name)
   if (act === 'rename') {
     const name = await ask('Rename document', doc.name)
-    if (name) { doc.name = name; await db.put(doc) }
+    if (name) { doc.name = name; await db.put(doc); toast('Renamed') }
   }
   if (act === 'open') { doc.lastOpened = new Date().toISOString(); await db.put(doc); openViewer(doc.name, doc.file) }
   refresh()
+}
+
+const list = $('#documentList')
+list.addEventListener('click', e => {
+  const btn = e.target.closest('[data-act]'), item = e.target.closest('.document-item')
+  if (btn && item) docAction(btn.dataset.act, Number(item.dataset.id))
+})
+list.addEventListener('dblclick', e => {
+  const item = e.target.closest('.document-item')
+  if (item && !e.target.closest('[data-act]')) docAction('open', Number(item.dataset.id))
+})
+list.addEventListener('keydown', e => {
+  const item = e.target.closest('.document-item'); if (!item || e.target !== item) return
+  if (e.key === 'Enter') docAction('open', Number(item.dataset.id))
+  if (e.key === 'Delete') docAction('del', Number(item.dataset.id))
+  if (e.key === 'ArrowDown') { e.preventDefault(); item.nextElementSibling?.focus() }
+  if (e.key === 'ArrowUp') { e.preventDefault(); item.previousElementSibling?.classList.contains('document-item') && item.previousElementSibling.focus() }
+})
+list.addEventListener('contextmenu', async e => {
+  const item = e.target.closest('.document-item'); if (!item) return
+  e.preventDefault()
+  const id = Number(item.dataset.id), d = await db.get(id); if (!d) return
+  contextMenu(e.clientX, e.clientY, [
+    ['Open', 'open', () => docAction('open', id)],
+    ...(ext(d.name) === 'pdf' ? [['Organize pages', 'layers', () => docAction('org', id)]] : []),
+    [d.isFavorite ? 'Remove from starred' : 'Add to starred', 'star', () => docAction('fav', id)],
+    ['Download', 'download', () => docAction('download', id)],
+    ['Rename', 'rename', () => docAction('rename', id)],
+    '-',
+    ['Delete', 'trash', () => docAction('del', id), true]
+  ])
 })
 
 async function importFiles(files) {
+  if (!files.length) return
   let ok = 0, bad = 0
   for (const f of files) {
     if (!CATS[ext(f.name)]) { bad++; continue }
     try { await saveFile(f); ok++ } catch { bad++ }
   }
   await refresh()
-  if (bad) alert(`${ok} imported, ${bad} could not be imported.`)
+  if (ok) toast(ok === 1 ? `Added ${files.find(f => CATS[ext(f.name)]).name}` : `Added ${ok} files`)
+  if (bad) toast(`${bad} file${bad > 1 ? 's' : ''} could not be added (unsupported type?)`, 'error')
 }
-$('#importBtn').onclick = async () => importFiles(await pickFiles(Object.keys(CATS).map(e => '.' + e).join(','), true))
-$('#searchInput').oninput = e => { query = e.target.value.toLowerCase().trim(); refresh() }
+const pickAny = async () => importFiles(await pickFiles(Object.keys(CATS).map(e => '.' + e).join(','), true))
+$('#importBtn').onclick = pickAny
+$('#browseBtn').onclick = pickAny
+$('#searchInput').oninput = e => { query = e.target.value.toLowerCase().trim(); renderTools(); refresh() }
 
 // drag & drop anywhere
+let dragDepth = 0
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files')
+addEventListener('dragenter', e => { if (hasFiles(e)) { dragDepth++; document.body.classList.add('dragging') } })
+addEventListener('dragleave', e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging') } })
 addEventListener('dragover', e => e.preventDefault())
-addEventListener('drop', e => { e.preventDefault(); importFiles([...e.dataTransfer.files]) })
+addEventListener('drop', e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging')
+  if (e.target.closest?.('.pgrid')) return // page reordering in the organizer
+  importFiles([...e.dataTransfer.files])
+})
 
 // ==========================================
-// viewer: zoom/fit, search, thumbnails, outline, dark mode, resume page,
+// viewer: zoom/fit, search, thumbnails, outline, night mode, resume page,
 // annotations (highlight, draw, box, text, signature, erase) + export
 // ==========================================
-const ANN_TOOLS = [['hand', '✋', 'Scroll'], ['hl', '🖍', 'Highlight'], ['ink', '✏️', 'Draw'], ['rect', '▭', 'Box'], ['text', 'T', 'Text'], ['sign', '✍', 'Place signature'], ['erase', '🧽', 'Erase']]
+const ANN_TOOLS = [['hand', 'hand', 'Scroll'], ['hl', 'highlight', 'Highlight'], ['ink', 'pencil', 'Draw'], ['rect', 'square', 'Box'], ['text', 'type', 'Add text'], ['sign', 'signature', 'Place signature'], ['erase', 'eraser', 'Erase']]
 const TCOL = { hl: '#ffe135', ink: '#e11d48', rect: '#e11d48', text: '#111111' }
 let annSeq = 0
 
@@ -481,9 +648,9 @@ function trimCanvas(c) {
 
 function sigPad() {
   return new Promise(res => {
-    const m = modal(`<h3>Draw your signature</h3><div class="sub">It is saved on this computer for next time.</div>
-      <canvas id="sc" width="480" height="160" style="border:1px dashed #bbb;border-radius:8px;width:100%;touch-action:none"></canvas>
-      <div class="row"><button class="btn" id="sx">Clear</button><button class="btn" id="sn_">Cancel</button><button class="btn primary" id="so">Use signature</button></div>`)
+    const m = modal(`<h3>${icon('signature', 20)}Draw your signature</h3><div class="sub">It is saved on this computer for next time.</div>
+      <canvas id="sc" width="480" height="160" style="border:1px dashed var(--line-2);border-radius:8px;width:100%;touch-action:none;background:#fff"></canvas>
+      <div class="row"><button class="btn" id="sx">Clear</button><button class="btn" id="sn_">Cancel</button><button class="btn primary" id="so">Use signature</button></div>`, () => res(null))
     const c = m.box.querySelector('#sc'), g = c.getContext('2d')
     g.lineWidth = 3; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#111'
     let down = false, inked = false
@@ -494,7 +661,7 @@ function sigPad() {
     m.box.querySelector('#sx').onclick = () => { g.clearRect(0, 0, c.width, c.height); inked = false }
     m.box.querySelector('#sn_').onclick = () => { m.close(); res(null) }
     m.box.querySelector('#so').onclick = () => {
-      if (!inked) return
+      if (!inked) return toast('Draw your signature first.', 'info')
       const t = trimCanvas(c), s = { d: t.toDataURL('image/png'), r: t.height / t.width }
       localStorage.setItem('pdfstation.sig', JSON.stringify(s)); m.close(); res(s)
     }
@@ -534,31 +701,43 @@ async function annotatePdf(file, anns) {
 async function openViewer(name, file) {
   const isPdf = ext(name) === 'pdf', key = 'pdfstation.pos.' + name + '.' + file.size
   const v = h('div', 'viewer')
+  v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', name)
   v.innerHTML = `
-  <div class="vbar">
-  <img class="viewer-brand" src="${LOGO}" alt="PDF Station">
-  <span class="title">${esc(name)}</span>
-    <span class="vgrp" id="vPdf" hidden>
-      <button class="btn" data-v="side" title="Thumbnails & bookmarks">☰</button>
-      <button class="btn" data-v="prev">◀</button><input id="vPage" value="1"><span id="vOf"></span><button class="btn" data-v="next">▶</button>
-      <button class="btn" data-v="out">−</button><span id="vZoom"></span><button class="btn" data-v="in">+</button><button class="btn" data-v="fit">Fit</button>
-      <input id="vQ" class="vq" placeholder="Search text…"><span id="vHits"></span><button class="btn" data-v="sp">▲</button><button class="btn" data-v="sn">▼</button>
-      <button class="btn" data-v="dark" title="Dark mode">🌙</button><button class="btn" data-v="pages">Pages</button><button class="btn" data-v="print">Print</button>
-    </span>
-    <button class="btn" data-v="save">Download</button><button class="btn primary" data-v="close">Close</button></div>
-  <div class="vbar vtools" hidden>
-    ${ANN_TOOLS.map(([t, i, n]) => `<button class="btn${t === 'hand' ? ' on' : ''}" data-t="${t}" title="${n}">${i} ${n}</button>`).join('')}
-    <input type="color" id="vC" value="#e11d48" title="Colour">
-    <button class="btn" data-v="undo">↶ Undo</button><button class="btn" data-v="sigpad">New signature</button>
-    <span style="flex:1"></span>
-    <button class="btn" data-v="export">Export annotated PDF</button><button class="btn primary" data-v="savecopy">Save copy to library</button>
+  <div class="vhead">
+    ${ib('left', 'Back to Home (Esc)', 'data-v="close"')}
+    <div class="brand"><img src="${LOGO}" alt=""></div>
+    <span class="title" title="${esc(name)}">${esc(name)}</span>
+    <div class="vsearch pdf-only" hidden>${icon('search', 15, 'lead')}<input id="vQ" type="search" placeholder="Find in document (Ctrl+F)" aria-label="Find in document"><span id="vHits"></span>${ib('up', 'Previous match', 'data-v="sp"')}${ib('down', 'Next match (Enter)', 'data-v="sn"')}</div>
+    <span class="sep pdf-only" hidden></span>
+    ${ib('layers', 'Organize pages', 'data-v="pages"', 'pdf-only')}
+    ${ib('print', 'Print', 'data-v="print"', 'pdf-only')}
+    ${ib('download', 'Download original', 'data-v="save"')}
+    <span class="sep pdf-only" hidden></span>
+    <button class="btn pdf-only" data-v="export" data-tip="Download a copy with your annotations" hidden>${icon('download', 16)}<span class="lbl">Export annotated</span></button>
+    <button class="btn primary pdf-only" data-v="savecopy" data-tip="Save an annotated copy to your library" hidden>${icon('save', 16)}<span class="lbl">Save copy</span></button>
   </div>
   <div class="vmain">
-    <aside class="vside" hidden>
-      <div class="vtabs"><button class="on" data-v="tpages">Pages</button><button data-v="toutline">Bookmarks</button></div>
+    <div class="vrail pdf-only" role="toolbar" aria-label="Annotation tools" aria-orientation="vertical" hidden>
+      ${ib('panel', 'Thumbnails & bookmarks', 'data-v="side"', 'on')}
+      <span class="sep"></span>
+      ${ANN_TOOLS.map(([t, i, n]) => ib(i, n, `data-t="${t}" aria-pressed="${t === 'hand'}"`, t === 'hand' ? 'on' : '')).join('')}
+      <span class="sep"></span>
+      <input type="color" id="vC" value="#e11d48" data-tip="Colour" aria-label="Annotation colour">
+      ${ib('undo', 'Undo (Ctrl+Z)', 'data-v="undo"')}
+      ${ib('penTool', 'Draw a new signature', 'data-v="sigpad"')}
+    </div>
+    <aside class="vside pdf-only" hidden>
+      <div class="vtabs" role="tablist"><button class="on" data-v="tpages" role="tab">Pages</button><button data-v="toutline" role="tab">Bookmarks</button></div>
       <div id="vThumbs"></div><div id="vOutline" hidden></div>
     </aside>
-    <div class="vbody"></div>
+    <div class="vbody" tabindex="-1"></div>
+    <div class="vfloat pdf-only" role="toolbar" aria-label="Page navigation and zoom" hidden>
+      ${ib('left', 'Previous page', 'data-v="prev"')}<input id="vPage" value="1" aria-label="Page number"><span id="vOf"></span>${ib('right', 'Next page', 'data-v="next"')}
+      <span class="sep"></span>
+      ${ib('zoomOut', 'Zoom out (Ctrl+-)', 'data-v="out"')}<span id="vZoom"></span>${ib('zoomIn', 'Zoom in (Ctrl++)', 'data-v="in"')}${ib('fit', 'Fit width', 'data-v="fit"')}
+      <span class="sep"></span>
+      ${ib('contrast', 'Night reading', 'data-v="dark"')}
+    </div>
   </div>`
   document.body.append(v)
   const q = s => v.querySelector(s), body = q('.vbody')
@@ -593,12 +772,19 @@ async function openViewer(name, file) {
   }
   const setZoom = z => { const r = body.scrollTop / (body.scrollHeight || 1); zoom = Math.min(4, Math.max(.4, z)); build(); body.scrollTop = r * body.scrollHeight }
 
+  const markThumb = n => {
+    q('#vThumbs .th.cur')?.classList.remove('cur')
+    const t = q(`#vThumbs .th[data-n="${n}"]`); if (!t) return
+    t.classList.add('cur')
+    const box = q('#vThumbs'); if (t.offsetTop < box.scrollTop || t.offsetTop > box.scrollTop + box.clientHeight - 60) box.scrollTop = t.offsetTop - 40
+  }
   let raf = 0
   body.onscroll = () => {
     cancelAnimationFrame(raf)
     raf = requestAnimationFrame(() => {
       const mid = body.scrollTop + body.clientHeight / 3; let n = 1
       for (const el of body.children) { if (el.offsetTop <= mid) n = Number(el.dataset.n); else break }
+      if (n !== cur) markThumb(n)
       cur = n; q('#vPage').value = n; try { localStorage.setItem(key, n) } catch {}
     })
   }
@@ -611,14 +797,15 @@ async function openViewer(name, file) {
       const el = en.target
       if (en.isIntersecting && !el.dataset.done) {
         el.dataset.done = 1; const n = Number(el.dataset.n)
-        el.prepend(await renderPage(pdf, n, 110 / dims[n - 1].w))
+        el.prepend(await renderPage(pdf, n, 150 / dims[n - 1].w))
       }
     }), { root: box, rootMargin: '300px' })
     dims.forEach((d, i) => {
       const t = h('div', 'th', `<small>${i + 1}</small>`)
-      t.dataset.n = i + 1; t.style.minHeight = d.h * 110 / d.w + 22 + 'px'; t.onclick = () => goto(i + 1)
+      t.dataset.n = i + 1; t.style.minHeight = d.h * 150 / d.w + 22 + 'px'; t.onclick = () => goto(i + 1)
       box.append(t); so.observe(t)
     })
+    markThumb(cur)
     const jump = async dest => {
       try {
         const d = typeof dest === 'string' ? await pdf.getDestination(dest) : dest; if (!d) return
@@ -634,7 +821,7 @@ async function openViewer(name, file) {
       return ul
     }
     const ol = await pdf.getOutline().catch(() => null)
-    const o = q('#vOutline'); if (ol && ol.length) o.append(mk(ol)); else o.innerHTML = '<p style="font-size:12px;color:#777">No bookmarks in this PDF.</p>'
+    const o = q('#vOutline'); if (ol && ol.length) o.append(mk(ol)); else o.innerHTML = '<p class="muted-note">No bookmarks in this PDF.</p>'
   }
 
   // ----- search -----
@@ -657,16 +844,16 @@ async function openViewer(name, file) {
   }
   function step(d, text) {
     const label = q('#vHits')
-    if (!hits.length) { hi = -1; paintAll(); label.textContent = text ? ' 0/0' : ''; return }
+    if (!hits.length) { hi = -1; paintAll(); label.textContent = text ? '0/0' : ''; return }
     hi = hi < 0 ? 0 : (hi + d + hits.length) % hits.length
-    paintAll(); label.textContent = ` ${hi + 1}/${hits.length}`
+    paintAll(); label.textContent = `${hi + 1}/${hits.length}`
     const t = hits[hi], el = pageEl(t.p); if (el) body.scrollTop = el.offsetTop + t.y * zoom - 120
   }
 
   // ----- annotation tools -----
   const setTool = t => {
     tool = t; if (TCOL[t]) { color = TCOL[t]; q('#vC').value = color }
-    v.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t))
+    v.querySelectorAll('[data-t]').forEach(b => { b.classList.toggle('on', b.dataset.t === t); b.setAttribute('aria-pressed', b.dataset.t === t) })
     body.querySelectorAll('svg.ann').forEach(s => s.classList.toggle('on', t !== 'hand'))
   }
   q('#vC').oninput = e => color = e.target.value
@@ -703,45 +890,53 @@ async function openViewer(name, file) {
     svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', up)
   })
 
-  // ----- toolbar -----
+  // ----- toolbar & keyboard -----
   const onKey = k => {
     if (!v.isConnected) return removeEventListener('keydown', onKey)
-    const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName)
-    if (k.key === 'Escape' && !document.querySelector('.org,.overlay')) q('[data-v=close]').click()
-    if ((k.ctrlKey || k.metaKey) && k.key === 'f' && isPdf) { k.preventDefault(); q('#vQ').focus() }
-    if ((k.ctrlKey || k.metaKey) && k.key === 'z' && !typing) undo()
+    const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName), mod = k.ctrlKey || k.metaKey
+    if (k.key === 'Escape' && !document.querySelector('.org,.overlay,.ctx')) q('[data-v=close]').click()
+    if (!isPdf) return
+    if (mod && k.key === 'f') { k.preventDefault(); q('#vQ').focus(); q('#vQ').select() }
+    if (mod && k.key === 'z' && !typing) undo()
+    if (mod && (k.key === '=' || k.key === '+')) { k.preventDefault(); setZoom(zoom + .25) }
+    if (mod && k.key === '-') { k.preventDefault(); setZoom(zoom - .25) }
+    if (!typing && !mod && (k.key === 'PageDown' || k.key === 'ArrowRight')) { k.preventDefault(); goto(cur + 1) }
+    if (!typing && !mod && (k.key === 'PageUp' || k.key === 'ArrowLeft')) { k.preventDefault(); goto(cur - 1) }
   }
   addEventListener('keydown', onKey)
 
   v.onclick = async ev => {
     const t = ev.target.closest('[data-t]'); if (t) return setTool(t.dataset.t)
-    const a = ev.target.dataset.v; if (!a) return
-    if (a === 'close') { if (anns.length && !confirm('Close and discard your annotations?')) return; obs && obs.disconnect(); v.remove() }
+    const a = ev.target.closest('[data-v]')?.dataset.v; if (!a) return
+    if (a === 'close') {
+      if (anns.length && !(await confirmBox('Close and discard your annotations?', 'Discard', true))) return
+      obs && obs.disconnect(); pdf && pdf.destroy(); v.remove(); hideTip(); refresh()
+    }
     if (a === 'save') download(file, name)
     if (a === 'next') goto(cur + 1)
     if (a === 'prev') goto(cur - 1)
     if (a === 'in') setZoom(zoom + .25)
     if (a === 'out') setZoom(zoom - .25)
     if (a === 'fit') setZoom((body.clientWidth - 60) / dims[0].w)
-    if (a === 'sp') step(-1)
-    if (a === 'sn') step(1)
-    if (a === 'dark') v.classList.toggle('dark')
+    if (a === 'sp') step(-1, lastQ)
+    if (a === 'sn') step(1, lastQ)
+    if (a === 'dark') { v.classList.toggle('night'); q('[data-v=dark]').classList.toggle('on', v.classList.contains('night')) }
     if (a === 'print') window.print()
     if (a === 'pages') openOrganizer(name, file)
     if (a === 'undo') undo()
-    if (a === 'sigpad') { if (await sigPad()) setTool('sign') }
-    if (a === 'side') { const s = q('.vside'); s.hidden = !s.hidden; initSide() }
+    if (a === 'sigpad') { if (await sigPad()) { setTool('sign'); toast('Signature saved. Click on a page to place it.', 'info') } }
+    if (a === 'side') { const s = q('.vside'); s.hidden = !s.hidden; q('[data-v=side]').classList.toggle('on', !s.hidden); initSide() }
     if (a === 'tpages' || a === 'toutline') {
       q('#vThumbs').hidden = a !== 'tpages'; q('#vOutline').hidden = a !== 'toutline'
       v.querySelectorAll('.vtabs button').forEach(b => b.classList.toggle('on', b.dataset.v === a))
     }
     if (a === 'export' || a === 'savecopy') {
-      if (!anns.length) return alert('Nothing to export yet. Add a highlight, drawing, text or signature first.')
+      if (!anns.length) return toast('Nothing to export yet. Add a highlight, drawing, text or signature first.', 'info')
       try {
         const blob = await annotatePdf(file, anns)
-        if (a === 'export') download(blob, outName('-annotated'))
-        else { await saveFile(new File([blob], outName('-annotated'), { type: 'application/pdf' })); refresh(); alert('Saved to your library.') }
-      } catch (e) { console.error(e); alert('Could not export: ' + e.message) }
+        if (a === 'export') { download(blob, outName('-annotated')); toast('Annotated PDF downloaded') }
+        else { await saveFile(new File([blob], outName('-annotated'), { type: 'application/pdf' })); refresh(); toast('Saved a copy to your library') }
+      } catch (e) { console.error(e); toast('Could not export: ' + e.message, 'error') }
     }
   }
   q('#vPage').onchange = ev => goto(parseInt(ev.target.value) || 1)
@@ -755,13 +950,15 @@ async function openViewer(name, file) {
     if (isPdf) {
       pdf = await openPdf(file)
       for (let n = 1; n <= pdf.numPages; n++) { const vp = (await pdf.getPage(n)).getViewport({ scale: 1 }); dims.push({ w: vp.width, h: vp.height }) }
-      q('#vPdf').hidden = false; q('.vtools').hidden = false; q('#vOf').textContent = '/ ' + pdf.numPages
-      build()
+      v.querySelectorAll('.pdf-only').forEach(el => el.hidden = false)
+      q('#vOf').textContent = '/ ' + pdf.numPages
+      build(); initSide()
       const saved = Number(localStorage.getItem(key)) || 1
       if (saved > 1) goto(saved)
+      body.focus()
       return
     }
-    q('.vtools').remove(); q('.vside').remove()
+    v.querySelectorAll('.pdf-only').forEach(el => el.remove())
     const doc = h('div', 'vdoc'); body.append(doc)
     const e = ext(name)
     if (['jpg', 'jpeg', 'png', 'webp'].includes(e)) { const i = h('img'); i.src = URL.createObjectURL(file); doc.append(i) }
@@ -771,7 +968,10 @@ async function openViewer(name, file) {
       const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' })
       wb.SheetNames.forEach(s => { doc.append(Object.assign(h('h3'), { textContent: s })); doc.append(h('div', '', XLSX.utils.sheet_to_html(wb.Sheets[s]))) })
     } else doc.textContent = 'Preview is not available for this file type yet.'
-  } catch (err) { console.error(err); body.textContent = 'Unable to preview this document.' }
+  } catch (err) {
+    console.error(err)
+    body.innerHTML = `<div class="empty">${icon('alert', 40)}<span>Unable to preview this document.</span><small>${esc(err.message || '')}</small></div>`
+  }
 }
 
 // ==========================================
@@ -779,10 +979,17 @@ async function openViewer(name, file) {
 // ==========================================
 async function openOrganizer(name, file) {
   const o = h('div', 'viewer org'); o.style.zIndex = 450
-  o.innerHTML = `<div class="vbar"><span class="title">🗂 Organize pages · ${esc(name)}</span>
-    <button class="btn" data-o="insert">+ Insert PDF</button><button class="btn" data-o="blank">+ Blank page</button>
-    <button class="btn" data-o="undo">↶ Undo</button><button class="btn" data-o="dl">Download</button>
-    <button class="btn" data-o="save">Save to library</button><button class="btn primary" data-o="close">Close</button></div>
+  o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Organize pages: ' + name)
+  o.innerHTML = `<div class="vhead">
+    ${ib('left', 'Back (Esc)', 'data-o="close"')}
+    <div class="brand">${icon('layers', 20)}</div><span class="title">Organize pages · ${esc(name)}</span>
+    <span style="flex:1"></span>
+    <button class="btn" data-o="insert">${icon('filePlus', 16)}<span class="lbl">Insert PDF</span></button>
+    <button class="btn" data-o="blank">${icon('plus', 16)}<span class="lbl">Blank page</span></button>
+    ${ib('undo', 'Undo', 'data-o="undo"')}
+    <span class="sep"></span>
+    ${ib('download', 'Download', 'data-o="dl"')}
+    <button class="btn primary" data-o="save">${icon('save', 16)}<span class="lbl">Save to library</span></button></div>
     <div class="vbody"><div class="pgrid"></div></div>`
   document.body.append(o)
   const grid = o.querySelector('.pgrid'), thumbs = {}, libs = []
@@ -795,8 +1002,8 @@ async function openOrganizer(name, file) {
     for (;;) {
       const it = items.find(x => !x.blank && !thumbs[x.s + ':' + x.i]); if (!it) break
       const k = it.s + ':' + it.i, p = await srcs[it.s].pdf.getPage(it.i + 1)
-      const c = await renderPage(srcs[it.s].pdf, it.i + 1, 160 / p.getViewport({ scale: 1 }).width)
-      thumbs[k] = c.toDataURL('image/jpeg', .7)
+      const c = await renderPage(srcs[it.s].pdf, it.i + 1, 180 / p.getViewport({ scale: 1 }).width)
+      thumbs[k] = c.toDataURL('image/jpeg', .75)
       grid.querySelectorAll(`img[data-key="${k}"]`).forEach(im => im.src = thumbs[k])
     }
     busy = false
@@ -805,18 +1012,21 @@ async function openOrganizer(name, file) {
     grid.innerHTML = ''
     items.forEach((it, k) => {
       const c = h('div', 'pcard'), key = it.s + ':' + it.i; c.draggable = true; c.dataset.k = k
-      c.innerHTML = `<div class="pimg">${it.blank ? '<div class="blank"></div>' : `<img data-key="${key}" style="transform:rotate(${it.rot}deg)">`}</div>
-        <div class="pnum">${k + 1}</div><div class="pact"><button data-a="rot" title="Rotate">⟳</button><button data-a="dup" title="Duplicate">⧉</button><button data-a="del" title="Delete">🗑</button></div>`
+      c.innerHTML = `<div class="pimg">${it.blank ? '<div class="blank"></div>' : `<img data-key="${key}" alt="Page ${k + 1}" style="transform:rotate(${it.rot}deg)">`}</div>
+        <div class="pnum">${k + 1}</div><div class="pact">
+        <button data-a="rot" data-tip="Rotate" aria-label="Rotate page ${k + 1}">${icon('rotate', 15)}</button>
+        <button data-a="dup" data-tip="Duplicate" aria-label="Duplicate page ${k + 1}">${icon('copy', 15)}</button>
+        <button data-a="del" data-tip="Delete" aria-label="Delete page ${k + 1}">${icon('trash', 15)}</button></div>`
       grid.append(c); const im = c.querySelector('img'); if (im && thumbs[key]) im.src = thumbs[key]
     })
     loadThumbs()
   }
   grid.onclick = e => {
-    const a = e.target.dataset.a, c = e.target.closest('.pcard'); if (!a || !c) return
-    const k = Number(c.dataset.k); snap()
+    const btn = e.target.closest('[data-a]'), c = e.target.closest('.pcard'); if (!btn || !c) return
+    const a = btn.dataset.a, k = Number(c.dataset.k); snap()
     if (a === 'rot') items[k].rot = (items[k].rot + 90) % 360
     if (a === 'dup') items.splice(k + 1, 0, { ...items[k] })
-    if (a === 'del') { if (items.length > 1) items.splice(k, 1); else { hist.pop(); alert('A PDF needs at least one page.') } }
+    if (a === 'del') { if (items.length > 1) items.splice(k, 1); else { hist.pop(); toast('A PDF needs at least one page.', 'info') } }
     draw()
   }
   grid.ondragstart = e => { drag = Number(e.target.closest('.pcard')?.dataset.k ?? -1) }
@@ -839,9 +1049,19 @@ async function openOrganizer(name, file) {
   }
   const outName = name.replace(/\.pdf$/i, '') + '-organized.pdf'
 
+  const onKey = k => {
+    if (!o.isConnected) return removeEventListener('keydown', onKey)
+    if (k.key === 'Escape' && !document.querySelector('.overlay,.ctx')) { k.stopImmediatePropagation(); o.querySelector('[data-o=close]').click() }
+    if ((k.ctrlKey || k.metaKey) && k.key === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) o.querySelector('[data-o=undo]').click()
+  }
+  addEventListener('keydown', onKey, true)
+
   o.onclick = async e => {
-    const a = e.target.dataset.o; if (!a) return
-    if (a === 'close') { if (dirty && !confirm('Close without saving your page changes?')) return; o.remove() }
+    const a = e.target.closest('[data-o]')?.dataset.o; if (!a) return
+    if (a === 'close') {
+      if (dirty && !(await confirmBox('Close without saving your page changes?', 'Discard', true))) return
+      o.remove(); hideTip()
+    }
     if (a === 'undo') { if (hist.length) { items = hist.pop(); draw() } }
     if (a === 'blank') { snap(); items.push({ blank: true, s: 0, i: 0, rot: 0 }); draw() }
     if (a === 'insert') {
@@ -849,15 +1069,15 @@ async function openOrganizer(name, file) {
       try {
         const pdf = await openPdf(f); srcs.push({ file: f, pdf }); snap()
         for (let i = 0; i < pdf.numPages; i++) items.push({ s: srcs.length - 1, i, rot: 0 })
-        draw()
-      } catch (err) { alert('Could not read that PDF: ' + err.message) }
+        draw(); toast(`Inserted ${pdf.numPages} page${pdf.numPages > 1 ? 's' : ''}`)
+      } catch (err) { toast('Could not read that PDF: ' + err.message, 'error') }
     }
     if (a === 'dl' || a === 'save') {
       try {
         const blob = await build()
         if (a === 'dl') download(blob, outName)
-        else { await saveFile(new File([blob], outName, { type: 'application/pdf' })); refresh(); dirty = false; alert('Saved to your library.') }
-      } catch (err) { console.error(err); alert('Could not build the PDF: ' + err.message) }
+        else { await saveFile(new File([blob], outName, { type: 'application/pdf' })); refresh(); dirty = false; toast('Saved to your library') }
+      } catch (err) { console.error(err); toast('Could not build the PDF: ' + err.message, 'error') }
     }
   }
   draw()
@@ -869,14 +1089,14 @@ async function openOrganizer(name, file) {
 async function openTool(t) {
   const lib = (await db.all()).filter(d => t.accept.split(',').includes('.' + ext(d.name)))
   let files = []
-  const m = modal(`<h3>${t.icon} ${t.name}</h3><div class="sub">${t.desc}</div>
-    <button class="btn" id="tUpload">Choose ${t.multiple ? 'files' : 'file'}…</button>
-    ${lib.length ? `<div class="picklist">${lib.map(d => `<label><input type="${t.multiple ? 'checkbox' : 'radio'}" name="lib" value="${d.id}"> ${esc(d.name)}</label>`).join('')}</div>` : ''}
+  const m = modal(`<h3>${toolTile(t, 18)}${t.name}</h3><div class="sub">${t.desc}</div>
+    <button class="btn" id="tUpload">${icon('upload', 16)}Choose ${t.multiple ? 'files' : 'file'} from computer</button>
+    ${lib.length ? `<label>Or pick from your library</label><div class="picklist">${lib.map(d => `<label><input type="${t.multiple ? 'checkbox' : 'radio'}" name="lib" value="${d.id}"> ${esc(d.name)}</label>`).join('')}</div>` : ''}
     <div class="chosen" id="tChosen">Nothing selected yet.</div>
-    ${t.fields.map(f => `<label>${f.label}</label>${f.type === 'select'
-      ? `<select data-f="${f.id}">${f.options.map(o => `<option>${o}</option>`).join('')}</select>`
-      : `<input type="${f.type}" step="any" data-f="${f.id}" value="${esc(f.def)}" placeholder="${esc(f.ph || '')}">`}`).join('')}
-    <div class="error" id="tErr"></div><div id="tOut"></div>
+    ${t.fields.map(f => `<label for="f_${f.id}">${f.label}</label>${f.type === 'select'
+      ? `<select id="f_${f.id}" data-f="${f.id}">${f.options.map(o => `<option>${o}</option>`).join('')}</select>`
+      : `<input id="f_${f.id}" type="${f.type}" step="any" data-f="${f.id}" value="${esc(f.def)}" placeholder="${esc(f.ph || '')}">`}`).join('')}
+    <div class="error" id="tErr" role="alert"></div><div id="tOut"></div>
     <div class="row"><button class="btn" id="tClose">Close</button><button class="btn primary" id="tRun">Run</button></div>`)
   const $$ = s => m.box.querySelector(s), show = () => $$('#tChosen').textContent = files.length ? files.map(f => f.name).join(', ') : 'Nothing selected yet.'
 
@@ -896,18 +1116,20 @@ async function openTool(t) {
     try {
       const results = await t.run(files, opts)
       results.forEach(r => {
-        const row = h('div', 'result', `<span>📄 ${esc(r.name)} · ${size(r.blob.size)}</span>
-          <button class="btn" data-a="dl">Download</button><button class="btn" data-a="sv">Save to library</button>`)
+        const row = h('div', 'result', `<span>${icon('file', 16)}${esc(r.name)} · ${size(r.blob.size)}</span>
+          <button class="btn" data-a="dl">${icon('download', 15)}Download</button><button class="btn" data-a="sv">${icon('save', 15)}Save to library</button>`)
         row.onclick = async ev => {
-          if (ev.target.dataset.a === 'dl') download(r.blob, r.name)
-          if (ev.target.dataset.a === 'sv') { await saveFile(new File([r.blob], r.name, { type: r.blob.type })); ev.target.textContent = 'Saved ✓'; refresh() }
+          const b = ev.target.closest('[data-a]'); if (!b) return
+          if (b.dataset.a === 'dl') download(r.blob, r.name)
+          if (b.dataset.a === 'sv') { await saveFile(new File([r.blob], r.name, { type: r.blob.type })); b.innerHTML = icon('check', 15) + 'Saved'; b.disabled = true; refresh() }
         }
         out.append(row)
       })
       if (results.length > 1) {
-        const all = h('button', 'btn primary', 'Download all'); all.style.marginTop = '10px'
+        const all = h('button', 'btn primary', icon('download', 15) + 'Download all'); all.style.marginTop = '12px'
         all.onclick = () => results.forEach(r => download(r.blob, r.name)); out.append(all)
       }
+      toast(`${t.name}: done`)
     } catch (e) { console.error(e); err.textContent = e.message || 'Something went wrong.' }
     run.disabled = false; run.textContent = 'Run again'
   }
@@ -915,12 +1137,13 @@ async function openTool(t) {
 
 function renderTools() {
   const grid = $('#toolsGrid'); grid.innerHTML = ''
-  const list = view === 'tools' ? tools : tools.slice(0, 6)
+  const match = t => !query || (t.name + ' ' + t.desc).toLowerCase().includes(query)
+  const list = view === 'tools' ? tools.filter(match) : tools.slice(0, 6)
+  if (!list.length) grid.innerHTML = `<div class="empty">${icon('search', 32)}<span>No tools match "${esc(query)}".</span></div>`
   list.forEach(t => {
-    const c = h('div', 'tool-card', `${t.icon}<div><b>${t.name}</b><small>${t.desc}</small></div>→`)
+    const c = h('button', 'tool-card', `${toolTile(t)}<div><b>${t.name}</b><small>${t.desc}</small></div>`)
     c.onclick = () => openTool(t); grid.append(c)
   })
-  $('#toolsTitle').textContent = view === 'tools' ? 'All PDF Tools' : 'Popular PDF Tools'
 }
 
 // ==========================================
@@ -931,13 +1154,17 @@ function go(name) {
   const [t, d, s, sd] = PAGES[name]
   $('#pageTitle').textContent = t; $('#pageDescription').textContent = d
   $('#sectionTitle').textContent = s; $('#sectionDescription').textContent = sd
-  $('#toolsSection').style.display = ['dashboard', 'tools'].includes(name) ? '' : 'none'
-  $('#docsSection').style.display = name === 'tools' ? 'none' : ''
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.view === name))
+  $('#toolsTitle').textContent = name === 'tools' ? 'Every tool' : 'Recommended tools'
+  $('#allToolsLink').hidden = name === 'tools'
+  $('#toolsSection').hidden = !['dashboard', 'tools'].includes(name)
+  $('#docsSection').hidden = name === 'tools'
+  $('#dropzone').hidden = !['dashboard', 'documents'].includes(name)
+  document.querySelectorAll('.sidebar a[data-view]').forEach(a => { a.classList.toggle('active', a.dataset.view === name); a.toggleAttribute('aria-current', a.dataset.view === name) })
+  document.querySelectorAll('.toptabs button').forEach(b => b.classList.toggle('active', b.dataset.view === (name === 'tools' ? 'tools' : 'dashboard')))
   renderTools(); refresh()
 }
-document.querySelector('nav').addEventListener('click', e => {
-  const a = e.target.closest('a[data-view]'); if (!a) return
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-view]'); if (!a || a.closest('.viewer')) return
   e.preventDefault(); go(a.dataset.view)
 })
 go('dashboard')
