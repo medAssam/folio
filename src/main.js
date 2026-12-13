@@ -6,7 +6,9 @@ import * as pdfjs from 'pdfjs-dist'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import JSZip from 'jszip'
 import { Document, Packer, Paragraph } from 'docx'
-import './style.css'
+
+// public/ files must be relative so they load both on a website and from file:// in Electron
+const LOGO = import.meta.env.BASE_URL + 'pdf-station-logo.png'
 
 // =====================================================================
 // 1. DATABASE (same IndexedDB name/version as before - your library carries over)
@@ -330,7 +332,7 @@ $('#app').innerHTML = `
 <div class="app">
  <aside class="sidebar">
   <div class="sidebar-brand">
-    <img src="/pdf-station-logo.png" alt="PDF Station">
+    <img src="${LOGO}" alt="PDF Station">
   </div>
     <nav>
       <a href="#" data-view="dashboard">🏠 Dashboard</a>
@@ -534,7 +536,7 @@ async function openViewer(name, file) {
   const v = h('div', 'viewer')
   v.innerHTML = `
   <div class="vbar">
-  <img class="viewer-brand" src="/pdf-station-logo.png" alt="PDF Station">
+  <img class="viewer-brand" src="${LOGO}" alt="PDF Station">
   <span class="title">${esc(name)}</span>
     <span class="vgrp" id="vPdf" hidden>
       <button class="btn" data-v="side" title="Thumbnails & bookmarks">☰</button>

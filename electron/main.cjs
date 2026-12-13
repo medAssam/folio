@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, ipcMain } = require('electron')
+const { app, BrowserWindow, shell, ipcMain, dialog } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const fsp = require('fs/promises')
@@ -6,6 +6,23 @@ const os = require('os')
 const { spawn } = require('child_process')
 
 const dev = process.argv.includes('--dev')
+
+// Never fail silently in the main process either
+process.on('uncaughtException', err => {
+  console.error(err)
+  dialog.showErrorBox('PDF Station error', String((err && err.stack) || err))
+})
+
+function errorPage(win, title, detail, hint) {
+  const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
+  win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`
+    <body style="font:14px/1.6 system-ui,sans-serif;padding:48px;background:#f7f7f8;color:#222">
+      <h2 style="margin:0 0 12px">${esc(title)}</h2>
+      <pre style="white-space:pre-wrap;background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px">${esc(detail)}</pre>
+      <p>${esc(hint)}</p>
+      <button onclick="history.back()" style="padding:8px 16px">Try again</button>
+    </body>`))
+}
 
 function findLibreOffice() {
   if (process.platform === 'win32') {
@@ -112,6 +129,8 @@ function createWindow() {
     minWidth: 1000,
     minHeight: 700,
     title: 'PDF Station',
+    // dist/ is what gets packaged; public/ is only there when running from source
+    icon: path.join(__dirname, '..', dev ? 'public' : 'dist', 'pdf-station-logo.png'),
     backgroundColor: '#0b1020',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -122,26 +141,30 @@ function createWindow() {
 
   win.webContents.on('did-fail-load', (_e, code, desc, url) => {
     if (code === -3 || url.startsWith('data:')) return
+    errorPage(win, 'PDF Station could not start', `${desc} (${code})\n${url}`,
+      dev ? 'The dev server is not reachable. Run "npm run dev" again, or use "npm run dev:web" to open it in your browser.'
+          : 'The app files are missing. Run "npm run build" and start again.')
+  })
 
-    const hint = dev
-      ? 'Run npm run dev.'
-      : 'Run npm run build first.'
+  win.webContents.on('render-process-gone', (_e, details) => {
+    if (details.reason === 'clean-exit') return
+    errorPage(win, 'PDF Station stopped unexpectedly', `Reason: ${details.reason} (exit code ${details.exitCode})`,
+      'This can happen with very large files. Click "Try again" to reload.')
+  })
 
-    win.loadURL('data:text/html;charset=utf-8,' +
-      encodeURIComponent(`
-        <body style="font-family:sans-serif;padding:40px">
-          <h2>PDF Station could not start</h2>
-          <p>${desc} (${code})</p>
-          <p>${hint}</p>
-        </body>
-      `))
+  win.webContents.on('preload-error', (_e, file, err) => {
+    console.error('Preload failed:', file, err)
   })
 
   if (dev) {
     win.loadURL('http://127.0.0.1:5173')
   } else {
     const file = path.join(__dirname, '..', 'dist', 'index.html')
-    win.loadFile(file)
+    if (!fs.existsSync(file)) {
+      errorPage(win, 'PDF Station could not start', `Missing file: ${file}`, 'Run "npm run build" first, then "npm start".')
+    } else {
+      win.loadFile(file)
+    }
   }
 
   win.webContents.setWindowOpenHandler(({ url }) => {

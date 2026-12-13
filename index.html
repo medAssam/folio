@@ -4,7 +4,45 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>pdf-station</title>
+    <title>PDF Station</title>
+    <script>
+      // Never fail silently: show a readable error if the app can't start.
+      (function () {
+        var errors = []
+        function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] }) }
+        function show(msg) {
+          errors.push(msg)
+          var app = document.getElementById('app')
+          var started = app && app.children.length > 0
+          var box = document.getElementById('bootError')
+          if (!box) {
+            box = document.createElement('div'); box.id = 'bootError'
+            document.body.appendChild(box)
+          }
+          box.style.cssText = started
+            ? 'position:fixed;left:16px;right:16px;bottom:16px;z-index:99999;background:#fff4f4;color:#7a1020;border:1px solid #f1b5bd;border-radius:8px;padding:12px 16px;font:13px/1.5 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.15)'
+            : 'position:fixed;inset:0;z-index:99999;background:#f7f7f8;color:#222;padding:48px;font:14px/1.6 system-ui,sans-serif;overflow:auto'
+          box.innerHTML = started
+            ? '<b>Something went wrong:</b> ' + esc(msg) + ' <button style="float:right" onclick="this.parentNode.remove()">Dismiss</button>'
+            : '<h2 style="margin:0 0 12px">PDF Station could not start</h2><p>The error was:</p><pre style="white-space:pre-wrap;background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px">' +
+              esc(errors.join('\n\n')) + '</pre><p>Try reloading (Ctrl+R). If you are running from source, run <code>npm install</code> and then <code>npm run dev:web</code>.</p>'
+        }
+        window.addEventListener('error', function (e) {
+          // resource load failures (img, script) have no message
+          if (e.target && e.target !== window && e.target.tagName === 'SCRIPT') return show('Could not load ' + (e.target.src || 'a script'))
+          if (e.message) show(e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''))
+        }, true)
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = e.reason; show((r && (r.message || r)) || 'Unknown error')
+        })
+        window.addEventListener('load', function () {
+          setTimeout(function () {
+            var app = document.getElementById('app')
+            if (app && !app.children.length && !document.getElementById('bootError')) show('The app script did not run. The build may be missing or out of date.')
+          }, 4000)
+        })
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>

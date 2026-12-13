@@ -1,0 +1,69 @@
+# PDF Station
+
+A PDF app that runs as a **desktop app** (Electron) and as a **website** from the same code.
+
+## Run it
+
+```powershell
+npm install
+npm run dev:web     # browser only: opens http://127.0.0.1:5173 (always works, even if Electron is broken)
+npm run dev         # desktop window with live reload
+npm start           # build, then open the desktop app
+```
+
+## Build it
+
+```powershell
+npm run build:web   # static website in dist/
+npm run dist        # Windows installer in release/  ("PDF Station Setup x.y.z.exe")
+```
+
+### Deploy the website
+
+`dist/` is a plain static site with relative paths, so it works on any static host:
+
+- **Netlify**: drag the `dist` folder onto app.netlify.com/drop, or set build command `npm run build:web` and publish directory `dist`.
+- **Vercel**: framework "Vite", build command `npm run build:web`, output `dist`.
+- **GitHub Pages**: push the contents of `dist/` to a `gh-pages` branch.
+
+Sign-in (Supabase) needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` set at build time
+(in `.env.local` locally, or in the host's environment settings). Without them the app works, but sign-in is unavailable.
+If you use Google sign-in, add the site's URL to the allowed redirect URLs in Supabase.
+
+## Electron won't start
+
+Symptoms: `npm run dev` never opens a window, or `npm install` fails while downloading Electron.
+
+1. **Use Node 22 LTS.** Check with `node -v`. Very new Node versions (odd numbers such as 25 or 26) can break
+   Electron's download step. Install Node 22 from nodejs.org (or `nvm use`, which reads `.nvmrc`), then run `npm install` again.
+2. **Re-run the Electron download** without reinstalling everything:
+   ```powershell
+   npm run fix:electron
+   ```
+3. **If the download is blocked or slow**, use a mirror for that one command:
+   ```powershell
+   $env:ELECTRON_MIRROR = "https://npmmirror.com/mirrors/electron/"
+   npm run fix:electron
+   Remove-Item Env:ELECTRON_MIRROR
+   ```
+4. **Check these are not set** (they skip the download on purpose):
+   ```powershell
+   $env:ELECTRON_SKIP_BINARY_DOWNLOAD   # should print nothing
+   npm config get ignore-scripts        # should print false
+   ```
+5. **Window flashes and closes with no error**: the `ELECTRON_RUN_AS_NODE` variable (set by VS Code and some
+   terminals) makes Electron behave like plain Node. `npm run dev` and `npm start` clear it for you; if you run
+   `electron .` yourself, run `Remove-Item Env:ELECTRON_RUN_AS_NODE` first.
+
+If Electron still won't install, `npm run dev:web` gives you the full app in your browser.
+
+## Project layout
+
+- `src/main.js`: the app (library, viewer, annotations, page organizer, tools)
+- `src/style.css`: styles
+- `src/auth.js`, `src/lib/supabase.js`: optional sign-in
+- `electron/main.cjs`, `electron/preload.cjs`: desktop shell (context isolation on, no Node in the page)
+- `scripts/electron.cjs`: starts Electron safely and explains what to do if it's missing
+- `public/`: logo and icons
+
+Your document library is stored in the browser/app's IndexedDB (`PDFStationDB`), so it stays on your computer.

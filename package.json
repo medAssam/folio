@@ -6,12 +6,18 @@
   "main": "electron/main.cjs",
   "private": true,
   "scripts": {
-    "dev": "concurrently -k -n vite,app \"vite --host 127.0.0.1 --port 5173 --strictPort\" \"wait-on tcp:5173 && electron . --dev\"",
+    "dev:web": "vite --host 127.0.0.1 --port 5173 --strictPort --open",
+    "dev": "concurrently -k -n vite,app \"vite --host 127.0.0.1 --port 5173 --strictPort\" \"wait-on tcp:5173 && node scripts/electron.cjs --dev\"",
     "build": "vite build --base ./",
-    "build:web": "vite build --base / --outDir web-dist",
-    "start": "npm run build && electron .",
+    "build:web": "vite build --base ./",
+    "preview:web": "vite preview --host 127.0.0.1 --port 4173 --open",
+    "start": "npm run build && node scripts/electron.cjs",
     "pack": "npm run build && electron-builder --dir",
-    "dist": "npm run build && electron-builder --win nsis"
+    "dist": "npm run build && electron-builder --win nsis",
+    "fix:electron": "node node_modules/electron/install.js"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "build": {
     "appId": "com.pdfstation.app",
@@ -26,7 +32,8 @@
       "package.json"
     ],
     "win": {
-      "target": ["nsis"]
+      "target": ["nsis"],
+      "icon": "public/pdf-station-logo.png"
     },
     "nsis": {
       "oneClick": false,
