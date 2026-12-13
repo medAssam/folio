@@ -1,13 +1,7 @@
-import mammoth from 'mammoth'
 import '@fontsource-variable/inter'
 import './style.css'
 import { icon } from './icons.js'
-import * as XLSX from 'xlsx'
-import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib'
-import * as pdfjs from 'pdfjs-dist'
-import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import JSZip from 'jszip'
-import { Document, Packer, Paragraph } from 'docx'
+// Heavy libraries load on first use (faster startup). See the 'lazy libraries' block below.
 
 // public/ files must be relative so they load both on a website and from file:// in Electron
 const LOGO = import.meta.env.BASE_URL + 'pdf-station-logo.png'
@@ -51,7 +45,23 @@ return { all, get, put, add, del }
 // 2. PDF TOOLS  (add a tool = add one object to the `tools` array)
 // =====================================================================
 
-pdfjs.GlobalWorkerOptions.workerSrc = worker
+// ---------- lazy libraries ----------
+// pdf-lib: these stand-ins load it on the first PDFDocument.load/create; degrees/rgb/StandardFonts
+// are only ever used after that, inside the same async job.
+let PL
+const usePdfLib = async () => (PL ??= await import('pdf-lib'))
+const PDFDocument = {
+  load: async (...a) => (await usePdfLib()).PDFDocument.load(...a),
+  create: async (...a) => (await usePdfLib()).PDFDocument.create(...a)
+}
+const degrees = a => PL.degrees(a)
+const rgb = (...a) => PL.rgb(...a)
+const StandardFonts = { get Helvetica() { return PL.StandardFonts.Helvetica }, get HelveticaBold() { return PL.StandardFonts.HelveticaBold } }
+
+// pdf.js (+ its worker)
+let pdfjsReady
+const getPdfjs = () => (pdfjsReady ??= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')])
+  .then(([p, w]) => { p.GlobalWorkerOptions.workerSrc = w.default; return p }))
 
 // ---------- helpers ----------
 const base = f => f.name.replace(/\.[^.]+$/, '')
@@ -60,7 +70,7 @@ const asPdf = async d => new Blob([await d.save()], { type: 'application/pdf' })
 const toBlob = (c, type, q) => new Promise(r => c.toBlob(r, type, q))
 
 const openPdf = async f =>
-  pdfjs.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise
+  (await getPdfjs()).getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise
 
 async function renderPage(pdf, n, scale, rotation = 0) {
   const page = await pdf.getPage(n)
@@ -230,6 +240,7 @@ const tools = [
     id: 'pdf2img', icon: 'fileImage', tone: 2, name: 'PDF to Images', desc: 'Export pages as PNG or JPG (zipped)',
     accept: '.pdf', fields: [select('format', 'Format', ['png', 'jpeg']), num('scale', 'Quality (scale 1-4)', 2)],
     async run([f], o) {
+      const { default: JSZip } = await import('jszip')
       const pdf = await openPdf(f), zip = new JSZip(), ext = o.format === 'jpeg' ? 'jpg' : 'png'
       for (let i = 1; i <= pdf.numPages; i++) {
         const c = await renderPage(pdf, i, Number(o.scale))
@@ -265,6 +276,7 @@ const tools = [
     id: 'pdf2word', icon: 'fileType', tone: 4, name: 'PDF to Word', desc: 'Text-only .docx (layout is not kept)',
     accept: '.pdf', fields: [],
     async run([f]) {
+      const { Document, Packer, Paragraph } = await import('docx')
       const pdf = await openPdf(f), paras = []
       for (let i = 1; i <= pdf.numPages; i++) {
         const items = (await (await pdf.getPage(i)).getTextContent()).items
@@ -983,9 +995,9 @@ async function openViewer(name, file) {
     const e = ext(name)
     if (['jpg', 'jpeg', 'png', 'webp'].includes(e)) { const i = h('img'); i.src = URL.createObjectURL(file); doc.append(i) }
     else if (e === 'txt' || e === 'csv') doc.append(Object.assign(h('pre'), { textContent: await file.text() }))
-    else if (e === 'docx') doc.innerHTML = (await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() })).value
+    else if (e === 'docx') doc.innerHTML = (await (await import('mammoth')).default.convertToHtml({ arrayBuffer: await file.arrayBuffer() })).value
     else if (e === 'xlsx' || e === 'xls') {
-      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' })
+      const XLSX = await import('xlsx'), wb = XLSX.read(await file.arrayBuffer(), { type: 'array' })
       wb.SheetNames.forEach(s => { doc.append(Object.assign(h('h3'), { textContent: s })); doc.append(h('div', '', XLSX.utils.sheet_to_html(wb.Sheets[s]))) })
     } else doc.textContent = 'Preview is not available for this file type yet.'
   } catch (err) {
@@ -1190,4 +1202,5 @@ document.addEventListener('click', e => {
   e.preventDefault(); go(a.dataset.view)
 })
 go('dashboard')
-import('./auth.js').catch(err => console.warn('Sign-in unavailable:', err))
+// optional sign-in loads after the app is on screen
+;(window.requestIdleCallback || setTimeout)(() => import('./auth.js').catch(err => console.warn('Sign-in unavailable:', err)))

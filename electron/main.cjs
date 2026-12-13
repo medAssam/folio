@@ -173,7 +173,17 @@ function createWindow() {
   })
 }
 
+// Only one window: a second launch would fail to open the library (storage is locked),
+// so focus the existing window instead. (Not in dev, so `npm run dev` always opens.)
+const primary = dev || app.requestSingleInstanceLock()
+if (!primary) app.quit()
+app.on('second-instance', () => {
+  const [w] = BrowserWindow.getAllWindows()
+  if (w) { if (w.isMinimized()) w.restore(); w.focus() }
+})
+
 app.whenReady().then(() => {
+  if (!primary) return
   createWindow()
 
   app.on('activate', () => {
