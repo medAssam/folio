@@ -5,7 +5,10 @@ import {
   Printer, Layers, Hand, Highlighter, Pencil, Square, Type, Signature, Eraser, Undo2, Save, Trash2,
   PenLine, RotateCw, Copy, FileText, FileImage, FileSpreadsheet, File, Presentation, Merge, Scissors,
   FileOutput, ArrowDownUp, Droplet, Hash, Tag, Images, FileArchive, FileType, ArrowRight, Check,
-  CircleAlert, Info, Bookmark, FilePlus, FileX, Upload, Contrast, PenTool, MoreHorizontal, CloudUpload
+  CircleAlert, Info, Bookmark, FilePlus, FileX, Upload, Contrast, PenTool, MoreHorizontal, CloudUpload,
+  Bold, Italic, Underline, Strikethrough, AlignLeft, AlignCenter, AlignRight, AlignJustify, List, ListOrdered,
+  IndentIncrease, IndentDecrease, Image, Table, Link, SeparatorHorizontal, Minus, Redo2, RemoveFormatting,
+  Subscript, Superscript, Calendar, Quote, Baseline, FilePenLine, Ruler, RectangleHorizontal, RectangleVertical, Pilcrow
 } from 'lucide'
 
 const ICONS = {
@@ -18,7 +21,12 @@ const ICONS = {
   merge: Merge, scissors: Scissors, fileOut: FileOutput, reorder: ArrowDownUp, droplet: Droplet, hash: Hash, tag: Tag,
   images: Images, archive: FileArchive, fileType: FileType, arrow: ArrowRight, check: Check, alert: CircleAlert,
   info: Info, bookmark: Bookmark, filePlus: FilePlus, fileX: FileX, upload: Upload, contrast: Contrast,
-  penTool: PenTool, more: MoreHorizontal, cloudUpload: CloudUpload
+  penTool: PenTool, more: MoreHorizontal, cloudUpload: CloudUpload,
+  bold: Bold, italic: Italic, underline: Underline, strike: Strikethrough, alignL: AlignLeft, alignC: AlignCenter,
+  alignR: AlignRight, alignJ: AlignJustify, ul: List, ol: ListOrdered, indent: IndentIncrease, outdent: IndentDecrease,
+  image: Image, table: Table, link: Link, pageBreak: SeparatorHorizontal, hr: Minus, redo: Redo2, clearFmt: RemoveFormatting,
+  sub: Subscript, sup: Superscript, calendar: Calendar, quote: Quote, textColor: Baseline, edit: FilePenLine, ruler: Ruler,
+  landscape: RectangleHorizontal, portrait: RectangleVertical, para: Pilcrow
 }
 
 const attrs = o => Object.entries(o).map(([k, v]) => `${k}="${v}"`).join(' ')

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, ipcMain, dialog } = require('electron')
+const { app, BrowserWindow, shell, ipcMain, dialog, Menu } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const fsp = require('fs/promises')
@@ -123,7 +123,7 @@ ipcMain.handle('office:convert-to-pdf', async (_event, payload) => {
 })
 
 // HTML (from a Word/Excel/text preview) -> real PDF, using Chromium's print engine.
-ipcMain.handle('html:to-pdf', async (_event, html) => {
+ipcMain.handle('html:to-pdf', async (_event, html, page) => {
   if (typeof html !== 'string' || html.length > 150 * 1024 * 1024) throw new Error('Document too large to convert.')
   const folder = await fsp.mkdtemp(path.join(os.tmpdir(), 'pdf-station-'))
   const win = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } })
@@ -131,7 +131,14 @@ ipcMain.handle('html:to-pdf', async (_event, html) => {
     const file = path.join(folder, 'doc.html')
     await fsp.writeFile(file, html, 'utf8')
     await win.loadFile(file)
-    const pdf = await win.webContents.printToPDF({ pageSize: 'A4', printBackground: true })
+    // page (optional, inches): { width, height, margin } from the document editor
+    const num = (x, lo, hi) => typeof x === 'number' && x >= lo && x <= hi
+    const opts = { pageSize: 'A4', printBackground: true }
+    if (page && num(page.width, 1, 50) && num(page.height, 1, 50) && num(page.margin, 0, 5)) {
+      const m = page.margin
+      Object.assign(opts, { pageSize: { width: page.width, height: page.height }, margins: { top: m, bottom: m, left: m, right: m }, preferCSSPageSize: true })
+    }
+    const pdf = await win.webContents.printToPDF(opts)
     return new Uint8Array(pdf)
   } finally {
     win.destroy()
@@ -149,6 +156,10 @@ function createWindow() {
     // dist/ is what gets packaged; public/ is only there when running from source
     icon: path.join(__dirname, '..', dev ? 'public' : 'dist', 'pdf-station-logo.png'),
     backgroundColor: '#faf6ee',
+    autoHideMenuBar: true,
+    // The app's own dark top bar is the title bar; Windows draws its buttons on top of it
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#221d17', symbolColor: '#f1e8d6', height: 56 },
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -170,6 +181,19 @@ function createWindow() {
   win.webContents.on('will-navigate', (e, url) => {
     if (url !== win.webContents.getURL()) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url) }
   })
+  // Right-click in text: spelling suggestions, cut / copy / paste
+  win.webContents.on('context-menu', (_e, p) => {
+    if (!p.isEditable && !p.selectionText) return
+    const items = []
+    if (p.misspelledWord) {
+      p.dictionarySuggestions.slice(0, 5).forEach(s => items.push({ label: s, click: () => win.webContents.replaceMisspelling(s) }))
+      items.push({ label: 'Add to dictionary', click: () => win.webContents.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' })
+    }
+    if (p.isEditable) items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' })
+    else items.push({ role: 'copy' })
+    Menu.buildFromTemplate(items).popup({ window: win })
+  })
+
   win.webContents.session.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'))
 
   win.webContents.on('did-fail-load', (_e, code, desc, url) => {
@@ -213,6 +237,7 @@ const udArg = process.argv.find(a => a.startsWith('--user-data-dir='))
 if (udArg) app.setPath('userData', udArg.slice('--user-data-dir='.length))
 const primary = dev || app.requestSingleInstanceLock()
 if (!primary) app.quit()
+Menu.setApplicationMenu(null) // no File/Edit/View menu bar: the app has its own
 app.on('second-instance', () => {
   const [w] = BrowserWindow.getAllWindows()
   if (w) { if (w.isMinimized()) w.restore(); w.focus() }

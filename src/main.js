@@ -7,6 +7,7 @@ import { icon } from './icons.js'
 const LOGO = import.meta.env.BASE_URL + 'pdf-station-logo.png'
 
 // apply the saved theme before anything renders (light by default)
+if (window.pdfStation) document.documentElement.classList.add('desktop')
 try { document.documentElement.dataset.theme = localStorage.getItem('pdfstation.theme') || 'light' } catch { document.documentElement.dataset.theme = 'light' }
 
 // =====================================================================
@@ -515,6 +516,41 @@ async function saveFile(file) {
     isFavorite: false, addedAt: new Date().toISOString(), lastOpened: null })
 }
 
+// Save, replacing a library file with the same name (Save in the editor works like Word's Save)
+async function saveDoc(file) {
+  const same = (await db.all()).find(d => d.name === file.name)
+  if (same) await db.put({ ...same, file, size: file.size, type: file.type, category: cat(file.name) })
+  else await saveFile(file)
+  refresh()
+}
+
+// ---------- document editor (loaded on first use) ----------
+const EDITABLE = ['docx', 'txt', 'pdf']
+async function editorHtml(name, file) {
+  const e = ext(name)
+  if (e === 'docx') return (await (await import('mammoth')).default.convertToHtml({ arrayBuffer: await file.arrayBuffer() })).value
+  if (e === 'txt') return (await file.text()).split(/\r?\n/).map(l => `<p>${esc(l) || '<br>'}</p>`).join('')
+  if (e === 'pdf') { // text only: a PDF's layout cannot be turned back into a document
+    const pdf = await openPdf(file), pages = []
+    for (let i = 1; i <= pdf.numPages; i++) {
+      let text = ''
+      for (const it of (await (await pdf.getPage(i)).getTextContent()).items) text += it.str + (it.hasEOL ? '\n' : '')
+      pages.push(text.split('\n').map(l => l.trim() ? `<p>${esc(l.trim())}</p>` : '').join(''))
+    }
+    pdf.destroy()
+    return pages.join('<div class="pb" contenteditable="false"></div>')
+  }
+  return ''
+}
+async function openDocEditor(name, file) {
+  try {
+    const html = file ? (await editorHtml(name, file)) || '<p><br></p>' : ''
+    const { openEditor } = await import('./editor.js')
+    openEditor({ name, html }, { h, toast, modal, ask, confirmBox, contextMenu, saveDoc, unsaved, LOGO, onClose: refresh })
+    if (file && ext(name) === 'pdf') toast('The text of this PDF is now editable. Its original layout is not kept.')
+  } catch (e) { console.error(e); toast('Could not open the editor: ' + e.message, 'error') }
+}
+
 // ==========================================
 // layout
 // ==========================================
@@ -530,6 +566,7 @@ $('#app').innerHTML = `
     <div class="top-actions">
       ${ib('moon', 'Switch to dark theme', 'id="themeBtn"')}
       ${ib('user', 'Sign in', 'id="accountButton"')}
+      <button class="btn" id="newDocBtn">${icon('filePlus', 16)}New document</button>
       <button class="btn primary" id="importBtn">${icon('open', 16)}Open file</button>
     </div>
   </header>
@@ -542,6 +579,7 @@ $('#app').innerHTML = `
         <a href="#" data-view="favorites">${icon('star')}<span>Starred</span><b class="count" id="totalFavorites">0</b></a>
         <a href="#" data-view="documents">${icon('files')}<span>Your files</span><b class="count" id="totalDocuments">0</b></a>
         <div class="nav-label">Work</div>
+        <a href="#" id="newDocLink">${icon('edit')}<span>New document</span></a>
         <a href="#" data-view="tools">${icon('tools')}<span>All tools</span></a>
       </nav>
       <div class="side-foot">${icon('info', 16)}<span>Your files stay on this computer.</span></div>
@@ -691,6 +729,7 @@ list.addEventListener('contextmenu', async e => {
   const id = Number(item.dataset.id), d = await db.get(id); if (!d) return
   contextMenu(e.clientX, e.clientY, [
     ['Open', 'open', () => docAction('open', id)],
+    ...(EDITABLE.includes(ext(d.name)) ? [[ext(d.name) === 'pdf' ? 'Edit as document' : 'Edit', 'edit', () => openDocEditor(d.name, d.file)]] : []),
     ...(ext(d.name) === 'pdf' ? [['Organize pages', 'layers', () => docAction('org', id)]] : []),
     [d.isFavorite ? 'Remove from starred' : 'Add to starred', 'star', () => docAction('fav', id)],
     ['Download', 'download', () => docAction('download', id)],
@@ -715,6 +754,8 @@ async function importFiles(files) {
 }
 const pickAny = async () => importFiles(await pickFiles(Object.keys(CATS).map(e => '.' + e).join(','), true))
 $('#importBtn').onclick = pickAny
+$('#newDocBtn').onclick = () => openDocEditor()
+$('#newDocLink').onclick = e => { e.preventDefault(); openDocEditor() }
 $('#browseBtn').onclick = pickAny
 $('#searchInput').oninput = e => { query = e.target.value.toLowerCase().trim(); renderTools(); refresh() }
 
@@ -726,7 +767,7 @@ addEventListener('dragleave', e => { if (hasFiles(e) && --dragDepth <= 0) { drag
 addEventListener('dragover', e => e.preventDefault())
 addEventListener('drop', e => {
   e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging')
-  if (e.target.closest?.('.pgrid')) return // page reordering in the organizer
+  if (e.target.closest?.('.pgrid, .editor')) return // page reordering in the organizer / pictures in the editor
   importFiles([...e.dataTransfer.files])
 })
 
@@ -822,7 +863,7 @@ const rsep = '<span class="rsep"></span>'
 const annBtn = ([t, i, n], label = n) => rb(i, label, `data-t="${t}" aria-pressed="${t === 'hand'}"`, (t === 'hand' ? 'on ' : '') + P)
 const RIBBON = [
   ['home', 'Home', '', () => [
-    annBtn(ANN_TOOLS[0]), annBtn(ANN_TOOLS[1]), annBtn(ANN_TOOLS[4], 'Typewriter'), annBtn(ANN_TOOLS[5], 'Signature'), rsep,
+    rb('edit', 'Edit', 'data-v="edit"', 'editable'), annBtn(ANN_TOOLS[0]), annBtn(ANN_TOOLS[1]), annBtn(ANN_TOOLS[4], 'Typewriter'), annBtn(ANN_TOOLS[5], 'Signature'), rsep,
     rb('zoomOut', 'Zoom out', 'data-v="out"', P), rb('zoomIn', 'Zoom in', 'data-v="in"', P), rb('fit', 'Fit width', 'data-v="fit"', P), rsep,
     rb('layers', 'Organize', 'data-v="pages"', P), rb('print', 'Print', 'data-v="print"', P), rb('search', 'Find', 'data-v="find"', P), rsep,
     rb('tools', 'All tools', 'data-v="tools"')]],
@@ -835,7 +876,7 @@ const RIBBON = [
     rt('rotate', 'Rotate'), rt('extract', 'Extract'), rt('delete', 'Delete pages'), rt('reorder', 'Reorder'), rt('split', 'Split'), rt('merge', 'Combine'), rsep,
     rt('numbers', 'Page numbers')]],
   ['convert', 'Convert', '', () => [
-    rt('topdf'), rt('pdf2word', 'To Word'), rt('pdf2text', 'To text'), rt('pdf2img', 'To images'), rsep, rt('compress', 'Compress')]],
+    rt('topdf'), rb('edit', 'Edit as document', 'data-v="edit"', 'editable'), rt('pdf2word', 'To Word'), rt('pdf2text', 'To text'), rt('pdf2img', 'To images'), rsep, rt('compress', 'Compress')]],
   ['protect', 'Protect', '', () => [
     rt('watermark'), rt('metadata', 'Properties'), rb('download', 'Flatten & export', 'data-v="export"', P)]]
 ]
@@ -883,6 +924,8 @@ async function openViewer(name, file) {
     </div>
   </div>`
   document.body.append(v)
+  // Edit: in Home for Word/text files, under Convert ("Edit as document") for PDFs
+  v.querySelectorAll('.editable').forEach(b => { if (!EDITABLE.includes(ext(name)) || (isPdf ? !b.closest('[data-panel=convert]') : !b.closest('[data-panel=home]'))) b.remove() })
   const q = s => v.querySelector(s), body = q('.vbody')
   let convPdf = null // this file converted to PDF (non-PDF files), made on first use
   let pdf, zoom = 1.25, cur = 1, obs, tool = 'hand', color = '#e11d48', anns = [], hits = [], hi = -1, lastQ = '', sideInit = false
@@ -1088,6 +1131,7 @@ async function openViewer(name, file) {
       unsaved.delete(hasUnsaved); obs && obs.disconnect(); pdf && pdf.destroy(); v.remove(); hideTip(); refresh()
     }
     if (a === 'save') download(file, name)
+    if (a === 'edit') openDocEditor(name, file)
     if (a === 'tools') {
       const r = ev.target.closest('[data-v]').getBoundingClientRect()
       const pdfTools = tools.filter(t => t.accept.split(',').includes('.pdf'))

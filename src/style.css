@@ -352,3 +352,41 @@ svg.ann.on { pointer-events: auto; cursor: crosshair; touch-action: none; }
   .vbody { overflow: visible; padding: 0; background: #fff; }
   .vpage { box-shadow: none; page-break-after: always; margin: 0 auto; }
 }
+
+/* ===================== document editor ===================== */
+.editor .ribbon .rpanel { align-items: stretch; }
+.egroup { display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 0 12px; border-right: 1px solid var(--line); }
+.egroup:first-child { padding-left: 0; }
+.erows { display: flex; flex-direction: column; gap: 4px; }
+.erow { display: flex; align-items: center; gap: 2px; }
+.glabel { margin-top: 4px; font-size: 11px; color: var(--muted); }
+.ebtn { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; color: var(--text); cursor: pointer; transition: background var(--t); }
+.ebtn:hover { background: var(--surface-2); }
+.ebtn.on { background: var(--gold-soft); color: var(--gold-text); box-shadow: inset 0 0 0 1px var(--gold); }
+.ecolor input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.ecolor i { position: absolute; left: 7px; right: 7px; bottom: 3px; height: 3px; border-radius: 2px; pointer-events: none; }
+.editor .rpanel select { height: 30px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+#eStyle { width: 118px; } #eFont { width: 142px; } #eSize { width: 58px; } #eSizeP, #eMargin { width: 110px; margin-top: 4px; }
+.dtitle { width: 300px; height: 34px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--dark-text); font: inherit; font-size: 15px; font-weight: 600; outline: none; }
+.dtitle:hover { border-color: #463d31; } .dtitle:focus { border-color: var(--gold); background: var(--dark-2); }
+.estate { font-size: 12px; color: #a99c84; }
+.ebody { flex: 1; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 32px 24px 64px; background: var(--page-bg, #e9e3d7); }
+.sheet { flex: none; box-sizing: border-box; background: #fff; color: #111; box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 8px 24px rgba(0,0,0,.08); outline: none; cursor: text; user-select: text; overflow-wrap: break-word; }
+.sheet img { cursor: default; }
+.editor .sheet .pb { position: relative; height: 0; margin: 18px 0; border-top: 2px dashed #c9b88f; }
+.editor .sheet .pb::after { content: 'Page break'; position: absolute; right: 0; top: -9px; padding: 0 6px; background: #fff; color: #946b1a; font: 600 10px/16px 'Inter Variable', sans-serif; }
+.sheet td:focus-within, .sheet th:focus-within { outline: 2px solid rgba(201, 155, 64, .5); outline-offset: -2px; }
+.estatus { flex: none; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-top: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 12px; }
+.estatus .ebtn { width: 26px; height: 26px; }
+.estatus input[type=range] { width: 120px; accent-color: var(--gold); }
+#eZoomL { width: 38px; text-align: right; }
+body.editing .drop-veil { display: none !important; }
+
+/* ===================== desktop app: feel like a native window ===================== */
+.desktop .topbar, .desktop .vhead { -webkit-app-region: drag; padding-right: calc(100vw - env(titlebar-area-width, calc(100vw - 140px)) + 8px); }
+.desktop .topbar :is(button, input, a, select, label, .topsearch), .desktop .vhead :is(button, input, select, label, a, .vsearch) { -webkit-app-region: no-drag; }
+body:has(> .viewer) .app .topbar { display: none; }
+.desktop body { user-select: none; }
+.desktop :is(input, textarea, [contenteditable], .vdoc, pre, .modal p) { user-select: text; }
+.desktop :is(button, a, .tile, .document-item, .rbtn, .ebtn, .rtabs button) { cursor: default; }
+.desktop .app img, .desktop .vhead img, .desktop .vside img { -webkit-user-drag: none; }
