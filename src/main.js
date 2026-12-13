@@ -604,6 +604,34 @@ $('#app').innerHTML = `
     </aside>
     <main class="content" id="main">
       <div class="page-head"><h1 id="pageTitle"></h1><p id="pageDescription"></p></div>
+      <section id="homeHero" class="home" aria-label="Get started">
+        <div class="hero">
+          <div class="hero-text">
+            <span class="hero-kicker">${icon('sparkles', 14)}Free · Private · Works offline</span>
+            <h1>Your documents,<br><em>all in one place.</em></h1>
+            <p>Read, sign and annotate PDFs, write documents like in Word, and turn anything into a PDF. Your files never leave this computer.</p>
+            <div class="hero-actions">
+              <button class="btn primary big" data-home="new">${icon('filePlus', 18)}New document</button>
+              <button class="btn ghost big" data-home="open">${icon('open', 18)}Open a file</button>
+            </div>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="hp p1"><i></i><i></i><i class="s"></i><i></i><i class="s"></i></div>
+            <div class="hp p2"><b>PDF</b><i></i><i class="s"></i><i></i><i></i><i class="s"></i></div>
+            <div class="hp p3"><i class="h"></i><i></i><i class="s"></i><i></i>
+              <svg class="sig" viewBox="0 0 120 40"><path d="M4 30c10-18 18-24 22-14s-6 18 2 10 14-22 18-12-4 14 4 8 10-10 16-6 6 6 14 2 14-6 22-4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+            </div>
+          </div>
+        </div>
+        <div id="homeContinue"></div>
+        <div class="section-head"><div><h2>Start something new</h2><p>Pick a template, then just type.</p></div><a href="#" class="more" data-home="templates">More templates ${icon('arrow', 14)}</a></div>
+        <div class="tgrid home-tpl" id="homeTemplates"></div>
+        <div class="feats">
+          <div class="feat">${icon('shield', 22)}<div><b>Private by design</b><small>Everything happens on your computer. No uploads, no tracking.</small></div></div>
+          <div class="feat">${icon('edit', 22)}<div><b>Write like in Word</b><small>Headings, tables, pictures, headers and page numbers. Save as Word or PDF.</small></div></div>
+          <div class="feat">${icon('signature', 22)}<div><b>Sign and annotate</b><small>Highlight, draw, add notes and your signature to any PDF.</small></div></div>
+        </div>
+      </section>
       <section id="toolsSection" aria-labelledby="toolsTitle">
         <div class="section-head"><div><h2 id="toolsTitle"></h2></div><a href="#" class="more" data-view="tools" id="allToolsLink">See all tools ${icon('arrow', 14)}</a></div>
         <div class="tools-grid" id="toolsGrid"></div>
@@ -670,6 +698,7 @@ function loadThumb(d, el) {
 
 async function refresh() {
   const docs = await db.all()
+  if (view === 'dashboard') renderHome()
   $('#totalDocuments').textContent = docs.length
   $('#totalFavorites').textContent = docs.filter(d => d.isFavorite).length
   $('#totalRecent').textContent = docs.filter(d => d.lastOpened).length
@@ -1412,10 +1441,44 @@ async function openTool(t, preset) {
   }
 }
 
+// Home page: templates and "continue where you left off" (tools are under Tools; they show here only when searching)
+let homeTplReady = false
+async function renderHome() {
+  if (!homeTplReady) {
+    homeTplReady = true
+    try {
+      const { templateCss, templateCards, TEMPLATES } = await import('./backstage.js')
+      const st = h('style'); st.textContent = templateCss(); document.head.append(st)
+      $('#homeTemplates').innerHTML = templateCards(TEMPLATES)
+    } catch (e) { homeTplReady = false; console.error(e) }
+  }
+  const last = (await db.all()).filter(d => d.lastOpened).sort((a, b) => b.lastOpened.localeCompare(a.lastOpened))[0]
+  const box = $('#homeContinue')
+  if (!last) return void (box.innerHTML = '')
+  box.innerHTML = `<div class="cont"><div class="thumb t-${esc(last.category)}">${icon('fileText', 26)}</div>
+    <div class="cont-text"><small>Continue where you left off</small><b>${esc(last.name)}</b><span>Opened ${when(last.lastOpened)} · ${size(last.size)}</span></div>
+    <button class="btn primary" data-home="continue" data-id="${last.id}">Continue ${icon('arrow', 16)}</button></div>`
+  if (last.category === 'PDF') loadThumb(last, box.querySelector('.thumb'))
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-home], #homeTemplates [data-tpl]'); if (!b) return
+  e.preventDefault()
+  if (b.dataset.tpl) {
+    const { TEMPLATES } = await import('./backstage.js'), [, name, html] = TEMPLATES[+b.dataset.tpl]
+    return openDocEditor(name || undefined, null, typeof html === 'function' ? html() : '')
+  }
+  const a = b.dataset.home
+  if (a === 'new') openDocEditor()
+  if (a === 'open') pickAny()
+  if (a === 'continue') docAction('open', Number(b.dataset.id))
+  if (a === 'templates') openFileMenu({ title: 'PDF Station', minimal: true, start: 'new' })
+})
+
 function renderTools() {
   const grid = $('#toolsGrid'); grid.innerHTML = ''
+  $('#toolsSection').hidden = !(view === 'tools' || (view === 'dashboard' && query))
   const match = t => !query || (t.name + ' ' + t.desc).toLowerCase().includes(query)
-  const list = view === 'tools' ? tools.filter(match) : tools.slice(0, 6)
+  const list = tools.filter(match)
   if (!list.length) grid.innerHTML = `<div class="empty">${icon('search', 32)}<span>No tools match "${esc(query)}".</span></div>`
   list.forEach(t => {
     const c = h('button', 'tool-card', `${toolTile(t)}<div><b>${t.name}</b><small>${t.desc}</small></div>`)
@@ -1431,9 +1494,10 @@ function go(name) {
   const [t, d, s, sd] = PAGES[name]
   $('#pageTitle').textContent = t; $('#pageDescription').textContent = d
   $('#sectionTitle').textContent = s; $('#sectionDescription').textContent = sd
-  $('#toolsTitle').textContent = name === 'tools' ? 'Every tool' : 'Recommended tools'
-  $('#allToolsLink').hidden = name === 'tools'
-  $('#toolsSection').hidden = !['dashboard', 'tools'].includes(name)
+  $('#toolsTitle').textContent = name === 'tools' ? 'Every tool' : 'Tools'
+  $('#allToolsLink').hidden = true
+  $('#homeHero').hidden = name !== 'dashboard'
+  document.querySelector('.page-head').hidden = name === 'dashboard'
   $('#docsSection').hidden = name === 'tools'
   $('#dropzone').hidden = !['dashboard', 'documents'].includes(name)
   document.querySelectorAll('.sidebar a[data-view]').forEach(a => { a.classList.toggle('active', a.dataset.view === name); a.toggleAttribute('aria-current', a.dataset.view === name) })

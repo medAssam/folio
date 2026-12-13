@@ -15,6 +15,10 @@ export const TEMPLATES = [
   ['Invoice', 'Invoice', () => `<h1>INVOICE</h1><p><b>Invoice no.:</b> 001<br><b>Date:</b> ${today()}</p><table><tbody><tr><td><b>From</b><br>Your company<br>Address</td><td><b>Bill to</b><br>Customer<br>Address</td></tr></tbody></table><p><br></p><table><tbody><tr><td><b>Description</b></td><td><b>Qty</b></td><td><b>Price</b></td><td><b>Total</b></td></tr><tr><td>Item</td><td>1</td><td>0.00</td><td>0.00</td></tr><tr><td><br></td><td><br></td><td><br></td><td><br></td></tr><tr><td colspan="3" style="text-align:right"><b>Total</b></td><td><b>0.00</b></td></tr></tbody></table><p><br></p><p>Thank you for your business.</p>`]
 ]
 
+// template previews use the document's own styles, scoped to .tpage
+export const templateCss = () => CONTENT_CSS.replace(/(^|\})\s*([^{}]+)\{/g, (m, x, sel) => x + sel.split(',').map(s => s.trim() === 'body' ? '.tpage' : '.tpage ' + s.trim()).join(', ') + ' {')
+export const templateCards = (list = TEMPLATES) => list.map(([n, , html], i) => `<button class="tcard" data-tpl="${i}"><div class="tthumb"><div class="tpage">${typeof html === 'function' ? html() : ''}</div></div><span>${n}</span></button>`).join('')
+
 /**
  * ctx: { title, kind ('PDF', 'Document'…), info: [[label, value]], start,
  *        save?: { label, desc, run }, saveAs: [{ label, desc, icon, run }], print?, exports: [{ label, desc, icon, run }], close }
@@ -24,7 +28,7 @@ export function openBackstage(ctx, deps) {
   const { h, db, when } = deps
   const b = h('div', 'bstage')
   b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', 'File')
-  const items = [
+  const items = ctx.minimal ? [['home', 'Home', 'home'], ['new', 'New', 'filePlus'], ['open', 'Open', 'open']] : [
     ['home', 'Home', 'home'], ['new', 'New', 'filePlus'], ['open', 'Open', 'open'], '-',
     ['info', 'Info', 'info'],
     ...(ctx.save ? [['save', ctx.save.label || 'Save', 'save']] : []),
@@ -33,6 +37,7 @@ export function openBackstage(ctx, deps) {
     ...(ctx.exports?.length ? [['export', 'Export', 'fileOut']] : []), '-',
     ['close', 'Close', 'x']
   ]
+  if (ctx.minimal) ctx = { saveAs: [], exports: [], close() {}, ...ctx }
   b.innerHTML = `<nav class="brail" aria-label="File menu">
       <button class="bback" data-b="back" aria-label="Back to the document" data-tip="Back (Esc)">${icon('left', 22)}</button>
       ${items.map(i => i === '-' ? '<hr>' : `<button data-b="${i[0]}">${icon(i[2], 18)}<span>${i[1]}</span></button>`).join('')}
@@ -40,7 +45,7 @@ export function openBackstage(ctx, deps) {
   document.body.append(b)
   const main = b.querySelector('.bmain')
   // template previews use the document's own styles
-  const css = h('style'); css.textContent = CONTENT_CSS.replace(/(^|\})\s*([^{}]+)\{/g, (m, x, sel) => x + sel.split(',').map(s => s.trim() === 'body' ? '.tpage' : '.tpage ' + s.trim()).join(', ') + ' {'); b.append(css)
+  const css = h('style'); css.textContent = templateCss(); b.append(css)
 
   const close = () => { b.remove(); document.removeEventListener('keydown', onKey, true) }
   const onKey = e => {
@@ -50,7 +55,7 @@ export function openBackstage(ctx, deps) {
   document.addEventListener('keydown', onKey, true)
 
   const card = (it, i, attr) => `<button class="bcard" ${attr}="${i}">${icon(it.icon || 'file', 26)}<span><b>${esc(it.label)}</b><small>${esc(it.desc || '')}</small></span></button>`
-  const templates = list => `<div class="tgrid">${list.map(([n, , html], i) => `<button class="tcard" data-tpl="${i}"><div class="tthumb"><div class="tpage">${typeof html === 'function' ? html() : ''}</div></div><span>${n}</span></button>`).join('')}</div>`
+  const templates = list => `<div class="tgrid">${templateCards(list)}</div>`
   async function recent(limit = 8) {
     const docs = (await db.all()).sort((a, c) => (c.lastOpened || c.addedAt).localeCompare(a.lastOpened || a.addedAt)).slice(0, limit)
     if (!docs.length) return '<p class="bempty">No files yet. Open one to see it here.</p>'

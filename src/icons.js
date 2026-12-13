@@ -8,7 +8,7 @@ import {
   CircleAlert, Info, Bookmark, FilePlus, FileX, Upload, Contrast, PenTool, MoreHorizontal, CloudUpload,
   Bold, Italic, Underline, Strikethrough, AlignLeft, AlignCenter, AlignRight, AlignJustify, List, ListOrdered,
   IndentIncrease, IndentDecrease, Image, Table, Link, SeparatorHorizontal, Minus, Redo2, RemoveFormatting,
-  Subscript, Superscript, Calendar, Quote, Baseline, FilePenLine, Ruler, RectangleHorizontal, RectangleVertical, Pilcrow, PanelTop, PanelBottom
+  Subscript, Superscript, Calendar, Quote, Baseline, FilePenLine, Ruler, RectangleHorizontal, RectangleVertical, Pilcrow, PanelTop, PanelBottom, ShieldCheck, WifiOff, Sparkles
 } from 'lucide'
 
 const ICONS = {
@@ -26,7 +26,7 @@ const ICONS = {
   alignR: AlignRight, alignJ: AlignJustify, ul: List, ol: ListOrdered, indent: IndentIncrease, outdent: IndentDecrease,
   image: Image, table: Table, link: Link, pageBreak: SeparatorHorizontal, hr: Minus, redo: Redo2, clearFmt: RemoveFormatting,
   sub: Subscript, sup: Superscript, calendar: Calendar, quote: Quote, textColor: Baseline, edit: FilePenLine, ruler: Ruler,
-  landscape: RectangleHorizontal, portrait: RectangleVertical, para: Pilcrow, header: PanelTop, footer: PanelBottom
+  landscape: RectangleHorizontal, portrait: RectangleVertical, para: Pilcrow, header: PanelTop, footer: PanelBottom, shield: ShieldCheck, offline: WifiOff, sparkles: Sparkles
 }
 
 const attrs = o => Object.entries(o).map(([k, v]) => `${k}="${v}"`).join(' ')
