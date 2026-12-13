@@ -1,10 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Folio app icon: a sheet with a folded corner, a few lines of text and a signature stroke -->
-  <rect width="512" height="512" rx="112" fill="#d8cfc0"/>
-  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <path stroke="#7a431d" stroke-width="30" d="M180 92 H302 L380 170 V386 Q380 420 346 420 H180 Q146 420 146 386 V126 Q146 92 180 92 Z"/>
-    <path stroke="#7a431d" stroke-width="30" d="M302 92 V144 Q302 170 328 170 H380"/>
-    <path stroke="#a0673d" stroke-width="16" d="M196 214 H262 M196 256 H330"/>
-    <path stroke="#1c1917" stroke-width="22" d="M190 344 C206 296 234 284 238 316 C242 346 262 334 274 310 C284 290 300 294 302 318 C304 338 322 336 340 320"/>
+  <!-- Folio app icon: a page with a folded corner and a three-armed mark, in dark red.
+       The page is filled so the icon stays visible on dark and light backgrounds. -->
+  <g fill="none" stroke="#7d1209" stroke-width="38" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#fbf8f7" d="M160 52 H414 Q460 52 460 98 V414 Q460 460 414 460 H98 Q52 460 52 414 V160 Z"/>
+    <path fill="#f1e4e2" d="M160 52 V106 Q160 160 106 160 H52 Z"/>
+    <path d="M256 150 V272 M256 272 L152 360 M256 272 L360 360"/>
   </g>
 </svg>
