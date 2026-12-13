@@ -1,0 +1,165 @@
+const { app, BrowserWindow, shell, ipcMain } = require('electron')
+const path = require('path')
+const fs = require('fs')
+const fsp = require('fs/promises')
+const os = require('os')
+const { spawn } = require('child_process')
+
+const dev = process.argv.includes('--dev')
+
+function findLibreOffice() {
+  if (process.platform === 'win32') {
+    const roots = [
+      process.env.PROGRAMFILES,
+      process.env['PROGRAMFILES(X86)']
+    ].filter(Boolean)
+
+    for (const root of roots) {
+      for (const executable of ['soffice.com', 'soffice.exe']) {
+        const file = path.join(root, 'LibreOffice', 'program', executable)
+        if (fs.existsSync(file)) return file
+      }
+    }
+
+    return 'soffice'
+  }
+
+  if (process.platform === 'darwin') {
+    return '/Applications/LibreOffice.app/Contents/MacOS/soffice'
+  }
+
+  return 'soffice'
+}
+
+function convertFile(command, input, output, profile) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, [
+      '--headless',
+      '--nologo',
+      '--nodefault',
+      '--nolockcheck',
+      `-env:UserInstallation=${profile}`,
+      '--convert-to',
+      'pdf',
+      '--outdir',
+      output,
+      input
+    ], { windowsHide: true })
+
+    let errorOutput = ''
+
+    child.stderr.on('data', data => {
+      errorOutput += data.toString()
+    })
+
+    child.on('error', reject)
+
+    child.on('close', code => {
+      if (code === 0) resolve()
+      else reject(new Error(errorOutput || `Conversion failed (${code})`))
+    })
+  })
+}
+
+ipcMain.handle('office:convert-to-pdf', async (_event, payload) => {
+  const name = path.basename(payload.name || 'document')
+  const extension = path.extname(name).toLowerCase()
+
+  if (!['.doc', '.docx', '.ppt', '.pptx'].includes(extension)) {
+    throw new Error('Unsupported Office file format.')
+  }
+
+  if (!payload.bytes || payload.bytes.byteLength > 100 * 1024 * 1024) {
+    throw new Error('Invalid file or file exceeds 100 MB.')
+  }
+
+  const folder = await fsp.mkdtemp(
+    path.join(os.tmpdir(), 'pdf-station-')
+  )
+
+  try {
+    const input = path.join(folder, name)
+    const output = path.join(
+      folder,
+      `${path.parse(name).name}.pdf`
+    )
+
+    const profile = `file://${path.join(folder, 'lo-profile').replace(/\\/g, '/')}`
+
+    await fsp.writeFile(input, Buffer.from(payload.bytes))
+
+    await convertFile(findLibreOffice(), input, folder, profile)
+
+    if (!fs.existsSync(output)) {
+      throw new Error('LibreOffice did not produce a PDF.')
+    }
+
+    const pdf = await fsp.readFile(output)
+
+    return {
+      name: path.basename(output),
+      bytes: new Uint8Array(pdf)
+    }
+  } finally {
+    await fsp.rm(folder, { recursive: true, force: true })
+  }
+})
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 1000,
+    minHeight: 700,
+    title: 'PDF Station',
+    backgroundColor: '#0b1020',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+
+  win.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    if (code === -3 || url.startsWith('data:')) return
+
+    const hint = dev
+      ? 'Run npm run dev.'
+      : 'Run npm run build first.'
+
+    win.loadURL('data:text/html;charset=utf-8,' +
+      encodeURIComponent(`
+        <body style="font-family:sans-serif;padding:40px">
+          <h2>PDF Station could not start</h2>
+          <p>${desc} (${code})</p>
+          <p>${hint}</p>
+        </body>
+      `))
+  })
+
+  if (dev) {
+    win.loadURL('http://127.0.0.1:5173')
+  } else {
+    const file = path.join(__dirname, '..', 'dist', 'index.html')
+    win.loadFile(file)
+  }
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url)
+    return { action: 'deny' }
+  })
+}
+
+app.whenReady().then(() => {
+  createWindow()
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow()
+    }
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})
