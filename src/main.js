@@ -21,7 +21,10 @@ const opened = new Promise((res, rej) => {
   }
   r.onsuccess = () => res(r.result)
   r.onerror = () => rej(r.error)
+  r.onblocked = () => rej(new Error('Your library is open in another PDF Station window. Close it and try again.'))
 })
+// ask the browser not to clear the library when disk space runs low
+navigator.storage?.persist?.().catch(() => {})
 
 async function run(mode, fn) {
   const db = await opened
@@ -30,6 +33,7 @@ async function run(mode, fn) {
     const q = fn(t.objectStore('documents'))
     t.oncomplete = () => res(q && q.result)
     t.onerror = () => rej(t.error)
+    t.onabort = () => rej(t.error || new Error('Saving was cancelled.'))
   })
 }
 const all = () => run('readonly', s => s.getAll())
@@ -65,12 +69,31 @@ const getPdfjs = () => (pdfjsReady ??= Promise.all([import('pdfjs-dist'), import
 
 // ---------- helpers ----------
 const base = f => f.name.replace(/\.[^.]+$/, '')
-const loadLib = async f => PDFDocument.load(await f.arrayBuffer(), { ignoreEncryption: true })
+const loadLib = async f => {
+  const d = await PDFDocument.load(await f.arrayBuffer(), { ignoreEncryption: true })
+  // pdf-lib cannot decrypt: changing a locked PDF would produce a broken file
+  if (d.isEncrypted) throw new Error(`"${f.name}" is password-protected. PDF Station can open it, but cannot change it.`)
+  return d
+}
 const asPdf = async d => new Blob([await d.save()], { type: 'application/pdf' })
 const toBlob = (c, type, q) => new Promise(r => c.toBlob(r, type, q))
 
-const openPdf = async f =>
-  (await getPdfjs()).getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise
+// interactive: ask for the password of a locked PDF (false for background work like thumbnails)
+const openPdf = async (f, interactive = true) => {
+  const task = (await getPdfjs()).getDocument({ data: new Uint8Array(await f.arrayBuffer()) })
+  let gaveUp = false
+  task.onPassword = async (setPw, reason) => {
+    const pw = interactive && await ask(reason === 2 ? 'Wrong password. Try again:' : `"${f.name}" is password-protected. Password:`, '', true)
+    if (pw) setPw(pw)
+    else { gaveUp = true; task.destroy() }
+  }
+  try { return await task.promise }
+  catch (e) {
+    if (gaveUp || e?.name === 'PasswordException') throw new Error('This PDF is password-protected.')
+    if (e?.name === 'InvalidPDFException') throw new Error('This file is damaged or is not a valid PDF.')
+    throw e
+  }
+}
 
 async function renderPage(pdf, n, scale, rotation = 0) {
   const page = await pdf.getPage(n)
@@ -446,17 +469,21 @@ function modal(html, onDismiss) {
   const overlay = h('div', 'overlay'), box = h('div', 'modal', html)
   box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true')
   overlay.append(box); document.body.append(overlay)
-  const close = () => overlay.remove()
+  // Esc closes the top-most dialog wherever the focus is
+  const onKey = e => {
+    if (e.key === 'Escape' && [...document.querySelectorAll('.overlay')].pop() === overlay) { e.stopImmediatePropagation(); e.preventDefault(); dismiss() }
+  }
+  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey, true) }
   const dismiss = () => { close(); onDismiss && onDismiss() }
   overlay.addEventListener('mousedown', e => { if (e.target === overlay) dismiss() })
-  overlay.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); dismiss() } })
+  document.addEventListener('keydown', onKey, true)
   box.querySelector('input:not([type=hidden]), select, button')?.focus()
   return { box, close }
 }
 
-function ask(title, value) {
+function ask(title, value, secret = false) {
   return new Promise(res => {
-    const m = modal(`<h3>${esc(title)}</h3><input type="text" id="askIn" value="${esc(value)}" aria-label="${esc(title)}">
+    const m = modal(`<h3>${esc(title)}</h3><input type="${secret ? 'password' : 'text'}" id="askIn" value="${esc(value)}" aria-label="${esc(title)}">
       <div class="row"><button class="btn" id="askNo">Cancel</button><button class="btn primary" id="askOk">OK</button></div>`, () => res(null))
     const input = m.box.querySelector('#askIn'); input.focus(); input.select()
     const done = v => { m.close(); res(v) }
@@ -475,7 +502,15 @@ function confirmBox(title, okLabel = 'OK', danger = false) {
   })
 }
 
+// open editors register a check here, so closing the window can warn about unsaved work
+const unsaved = new Set()
+addEventListener('beforeunload', e => { if ([...unsaved].some(f => f())) { e.preventDefault(); e.returnValue = '' } })
+
 async function saveFile(file) {
+  try {
+    const { quota, usage } = await navigator.storage?.estimate?.() || {}
+    if (quota && usage + file.size * 1.2 > quota) throw new Error('not enough space')
+  } catch (e) { if (e.message === 'not enough space') throw new Error(`Not enough disk space to store "${file.name}" (${size(file.size)}).`) }
   await db.add({ name: file.name, type: file.type, category: cat(file.name), size: file.size, file,
     isFavorite: false, addedAt: new Date().toISOString(), lastOpened: null })
 }
@@ -569,7 +604,7 @@ function loadThumb(d, el) {
   thumbQueue = thumbQueue.then(async () => {
     if (!el.isConnected) return
     try {
-      const pdf = await openPdf(d.file), p = await pdf.getPage(1)
+      const pdf = await openPdf(d.file, false), p = await pdf.getPage(1)
       const c = await renderPage(pdf, 1, 96 / p.getViewport({ scale: 1 }).width)
       thumbCache.set(k, c.toDataURL('image/jpeg', .75)); pdf.destroy()
       if (el.isConnected) set(thumbCache.get(k))
@@ -670,7 +705,9 @@ async function importFiles(files) {
   let ok = 0, bad = 0
   for (const f of files) {
     if (!CATS[ext(f.name)]) { bad++; continue }
-    try { await saveFile(f); ok++ } catch { bad++ }
+    try { await saveFile(f); ok++ } catch (e) {
+      bad++; if (e?.name === 'QuotaExceededError' || /space/.test(e?.message)) toast(e.name === 'QuotaExceededError' ? 'Not enough disk space for ' + f.name : e.message, 'error')
+    }
   }
   await refresh()
   if (ok) toast(ok === 1 ? `Added ${files.find(f => CATS[ext(f.name)]).name}` : `Added ${ok} files`)
@@ -777,6 +814,40 @@ async function annotatePdf(file, anns) {
   return asPdf(d)
 }
 
+// ---------- ribbon (document view toolbar) ----------
+const P = 'pdf-only'
+const rb = (name, label, attrs = '', cls = '') => `<button class="rbtn ${cls}" ${attrs} aria-label="${esc(label)}">${icon(name, 22)}<span>${esc(label)}</span></button>`
+const rt = (id, label) => { const t = tools.find(x => x.id === id); return rb(t.icon, label || t.name, `data-tool="${id}"`) }
+const rsep = '<span class="rsep"></span>'
+const annBtn = ([t, i, n], label = n) => rb(i, label, `data-t="${t}" aria-pressed="${t === 'hand'}"`, (t === 'hand' ? 'on ' : '') + P)
+const RIBBON = [
+  ['home', 'Home', '', () => [
+    annBtn(ANN_TOOLS[0]), annBtn(ANN_TOOLS[1]), annBtn(ANN_TOOLS[4], 'Typewriter'), annBtn(ANN_TOOLS[5], 'Signature'), rsep,
+    rb('zoomOut', 'Zoom out', 'data-v="out"', P), rb('zoomIn', 'Zoom in', 'data-v="in"', P), rb('fit', 'Fit width', 'data-v="fit"', P), rsep,
+    rb('layers', 'Organize', 'data-v="pages"', P), rb('print', 'Print', 'data-v="print"', P), rb('search', 'Find', 'data-v="find"', P), rsep,
+    rb('tools', 'All tools', 'data-v="tools"')]],
+  ['annotate', 'Annotate', P, () => [
+    ...ANN_TOOLS.map(a => annBtn(a)), rsep,
+    `<label class="rbtn">${''}<input type="color" id="vC" value="#e11d48" aria-label="Annotation colour"><span>Colour</span></label>`,
+    rb('undo', 'Undo', 'data-v="undo"'), rb('penTool', 'New signature', 'data-v="sigpad"')]],
+  ['page', 'Page', P, () => [
+    rb('layers', 'Organize pages', 'data-v="pages"'), rsep,
+    rt('rotate', 'Rotate'), rt('extract', 'Extract'), rt('delete', 'Delete pages'), rt('reorder', 'Reorder'), rt('split', 'Split'), rt('merge', 'Combine'), rsep,
+    rt('numbers', 'Page numbers')]],
+  ['convert', 'Convert', '', () => [
+    rt('topdf'), rt('pdf2word', 'To Word'), rt('pdf2text', 'To text'), rt('pdf2img', 'To images'), rsep, rt('compress', 'Compress')]],
+  ['protect', 'Protect', '', () => [
+    rt('watermark'), rt('metadata', 'Properties'), rb('download', 'Flatten & export', 'data-v="export"', P)]]
+]
+function ribbon() {
+  let tab = localStorage.getItem('pdfstation.rtab') || 'home'
+  if (!RIBBON.some(r => r[0] === tab)) tab = 'home'
+  return `<div class="ribbon">
+    <div class="rtabs" role="tablist">${RIBBON.map(([id, label, cls]) => `<button role="tab" class="${cls} ${id === tab ? 'on' : ''}" data-rtab="${id}" aria-selected="${id === tab}">${label}</button>`).join('')}</div>
+    ${RIBBON.map(([id, , cls, items]) => `<div class="rpanel" data-panel="${id}" ${cls ? 'data-pdfonly' : ''} role="toolbar" ${id === tab ? '' : 'hidden'}>${items().join('')}</div>`).join('')}
+  </div>`
+}
+
 async function openViewer(name, file) {
   const isPdf = ext(name) === 'pdf', key = 'pdfstation.pos.' + name + '.' + file.size
   const v = h('div', 'viewer')
@@ -788,23 +859,15 @@ async function openViewer(name, file) {
     <span class="title" title="${esc(name)}">${esc(name)}</span>
     <div class="vsearch pdf-only" hidden>${icon('search', 15, 'lead')}<input id="vQ" type="search" placeholder="Find in document (Ctrl+F)" aria-label="Find in document"><span id="vHits"></span>${ib('up', 'Previous match', 'data-v="sp"')}${ib('down', 'Next match (Enter)', 'data-v="sn"')}</div>
     <span class="sep pdf-only" hidden></span>
-    ${ib('layers', 'Organize pages', 'data-v="pages"', 'pdf-only')}
-    ${ib('print', 'Print', 'data-v="print"', 'pdf-only')}
     ${ib('download', 'Download original', 'data-v="save"')}
-    <span class="sep pdf-only" hidden></span>
-    <button class="btn" data-v="tools" data-tip="Run a tool on this file">${icon('tools', 16)}<span class="lbl">Tools</span>${icon('down', 14)}</button>
     <button class="btn pdf-only" data-v="export" data-tip="Download a copy with your annotations" hidden>${icon('download', 16)}<span class="lbl">Export annotated</span></button>
     <button class="btn primary pdf-only" data-v="savecopy" data-tip="Save an annotated copy to your library" hidden>${icon('save', 16)}<span class="lbl">Save copy</span></button>
   </div>
+  ${ribbon()}
   <div class="vmain">
-    <div class="vrail pdf-only" role="toolbar" aria-label="Annotation tools" aria-orientation="vertical" hidden>
-      ${ib('panel', 'Thumbnails & bookmarks', 'data-v="side"', 'on')}
-      <span class="sep"></span>
-      ${ANN_TOOLS.map(([t, i, n]) => ib(i, n, `data-t="${t}" aria-pressed="${t === 'hand'}"`, t === 'hand' ? 'on' : '')).join('')}
-      <span class="sep"></span>
-      <input type="color" id="vC" value="#e11d48" data-tip="Colour" aria-label="Annotation colour">
-      ${ib('undo', 'Undo (Ctrl+Z)', 'data-v="undo"')}
-      ${ib('penTool', 'Draw a new signature', 'data-v="sigpad"')}
+    <div class="vrail pdf-only" role="toolbar" aria-label="Side panels" aria-orientation="vertical" hidden>
+      ${ib('panel', 'Page thumbnails', 'data-v="side"', 'on')}
+      ${ib('bookmark', 'Bookmarks', 'data-v="bm"')}
     </div>
     <aside class="vside pdf-only" hidden>
       <div class="vtabs" role="tablist"><button class="on" data-v="tpages" role="tab">Pages</button><button data-v="toutline" role="tab">Bookmarks</button></div>
@@ -823,6 +886,7 @@ async function openViewer(name, file) {
   const q = s => v.querySelector(s), body = q('.vbody')
   let convPdf = null // this file converted to PDF (non-PDF files), made on first use
   let pdf, zoom = 1.25, cur = 1, obs, tool = 'hand', color = '#e11d48', anns = [], hits = [], hi = -1, lastQ = '', sideInit = false
+  const hasUnsaved = () => anns.length > 0; unsaved.add(hasUnsaved)
   const dims = [], texts = {}
   const pageEl = n => body.querySelector(`.vpage[data-n="${n}"]`)
   const goto = n => { const el = pageEl(Math.min(Math.max(1, n), dims.length)); if (el) body.scrollTop = el.offsetTop - 12 }
@@ -959,16 +1023,19 @@ async function openViewer(name, file) {
     const a = tool === 'ink' ? { id: ++annSeq, t: 'ink', p: n, pts: [[x, y]], c: color } : { id: ++annSeq, t: tool, p: n, x, y, w: 0, h: 0, c: color }
     anns.push(a); svg.setPointerCapture(e.pointerId)
     const move = ev => {
+      if (ev.buttons === 0) return up() // button released somewhere we didn't see: stop growing
       const [px, py] = pt(ev)
       if (a.t === 'ink') a.pts.push([+px.toFixed(1), +py.toFixed(1)])
       else Object.assign(a, { x: Math.min(x, px), y: Math.min(y, py), w: Math.abs(px - x), h: Math.abs(py - y) })
       paint(n)
     }
     const up = () => {
-      svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', up)
+      for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) svg.removeEventListener(t, up)
+      svg.removeEventListener('pointermove', move)
       if ((a.t !== 'ink' && (a.w < 3 || a.h < 3)) || (a.t === 'ink' && a.pts.length < 2)) { anns = anns.filter(z => z !== a); paint(n) }
     }
-    svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', up)
+    svg.addEventListener('pointermove', move)
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) svg.addEventListener(t, up)
   })
 
   // ----- toolbar & keyboard -----
@@ -986,33 +1053,53 @@ async function openViewer(name, file) {
   }
   addEventListener('keydown', onKey)
 
+  // ----- run a tool on this file (non-PDF files are converted once, first) -----
+  const curFile = () => new File([file], name, { type: file.type })
+  const asPdfFile = async () => {
+    if (isPdf) return curFile()
+    if (!convPdf) { toast('Converting to PDF…', 'info'); convPdf = await toPdf(curFile()) }
+    return convPdf
+  }
+  const runTool = async id => {
+    try {
+      const t = tools.find(x => x.id === id)
+      if (id === 'topdf') {
+        if (isPdf) return toast('This file is already a PDF.', 'info')
+        const p = await asPdfFile(); await saveFile(p); refresh()
+        toast(`Saved ${p.name} to your library`); return openViewer(p.name, p)
+      }
+      openTool(t, await asPdfFile())
+    } catch (e) { console.error(e); toast(e.message, 'error') }
+  }
+
   v.onclick = async ev => {
+    const tab = ev.target.closest('[data-rtab]')
+    if (tab) {
+      v.querySelectorAll('[data-rtab]').forEach(b => { b.classList.toggle('on', b === tab); b.setAttribute('aria-selected', b === tab) })
+      v.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== tab.dataset.rtab)
+      try { localStorage.setItem('pdfstation.rtab', tab.dataset.rtab) } catch {}
+      return
+    }
+    const tb = ev.target.closest('[data-tool]'); if (tb) return runTool(tb.dataset.tool)
     const t = ev.target.closest('[data-t]'); if (t) return setTool(t.dataset.t)
     const a = ev.target.closest('[data-v]')?.dataset.v; if (!a) return
     if (a === 'close') {
       if (anns.length && !(await confirmBox('Close and discard your annotations?', 'Discard', true))) return
-      obs && obs.disconnect(); pdf && pdf.destroy(); v.remove(); hideTip(); refresh()
+      unsaved.delete(hasUnsaved); obs && obs.disconnect(); pdf && pdf.destroy(); v.remove(); hideTip(); refresh()
     }
     if (a === 'save') download(file, name)
     if (a === 'tools') {
       const r = ev.target.closest('[data-v]').getBoundingClientRect()
-      const curFile = new File([file], name, { type: file.type })
       const pdfTools = tools.filter(t => t.accept.split(',').includes('.pdf'))
-      if (isPdf) return contextMenu(r.left, r.bottom + 6, pdfTools.map(t => [t.name, t.icon, () => openTool(t, curFile)]))
-      // not a PDF: convert it (once) and run any PDF tool on the result
-      const asPdfFile = async () => {
-        if (!convPdf) { toast('Converting to PDF…', 'info'); convPdf = await toPdf(curFile) }
-        return convPdf
-      }
-      const guard = fn => async () => { try { await fn() } catch (e) { console.error(e); toast(e.message, 'error') } }
       contextMenu(r.left, r.bottom + 6, [
-        ['Convert to PDF', 'filePlus', guard(async () => {
-          const p = await asPdfFile(); await saveFile(p); refresh()
-          toast(`Saved ${p.name} to your library`); openViewer(p.name, p)
-        })],
-        '-',
-        ...pdfTools.map(t => [t.name, t.icon, guard(async () => openTool(t, await asPdfFile()))])
+        ...(isPdf ? [] : [['Convert to PDF', 'filePlus', () => runTool('topdf')], '-']),
+        ...pdfTools.map(t => [t.name, t.icon, () => runTool(t.id)])
       ])
+    }
+    if (a === 'find') { q('#vQ').focus(); q('#vQ').select() }
+    if (a === 'bm') {
+      const s = q('.vside'); s.hidden = false; q('[data-v=side]').classList.add('on'); initSide()
+      q('[data-v=toutline]').click()
     }
     if (a === 'next') goto(cur + 1)
     if (a === 'prev') goto(cur - 1)
@@ -1059,7 +1146,8 @@ async function openViewer(name, file) {
       body.focus()
       return
     }
-    v.querySelectorAll('.pdf-only').forEach(el => el.remove())
+    v.querySelectorAll('.pdf-only, [data-pdfonly]').forEach(el => el.remove())
+    if (!v.querySelector('.rpanel:not([hidden])')) v.querySelector('[data-rtab=home]').click()
     const doc = h('div', 'vdoc'); body.append(doc)
     const e = ext(name)
     if (['jpg', 'jpeg', 'png', 'webp'].includes(e)) { const i = h('img'); i.src = URL.createObjectURL(file); doc.append(i) }
@@ -1096,6 +1184,7 @@ async function openOrganizer(name, file) {
   const grid = o.querySelector('.pgrid'), thumbs = {}, libs = []
   const srcs = [{ file, pdf: await openPdf(file) }]
   let items = Array.from({ length: srcs[0].pdf.numPages }, (_, i) => ({ s: 0, i, rot: 0 })), hist = [], drag = -1, busy = false, dirty = false
+  const hasUnsaved = () => dirty; unsaved.add(hasUnsaved)
   const snap = () => { hist.push(items.map(x => ({ ...x }))); dirty = true }
 
   async function loadThumbs() {
@@ -1161,7 +1250,7 @@ async function openOrganizer(name, file) {
     const a = e.target.closest('[data-o]')?.dataset.o; if (!a) return
     if (a === 'close') {
       if (dirty && !(await confirmBox('Close without saving your page changes?', 'Discard', true))) return
-      o.remove(); hideTip()
+      unsaved.delete(hasUnsaved); o.remove(); hideTip()
     }
     if (a === 'undo') { if (hist.length) { items = hist.pop(); draw() } }
     if (a === 'blank') { snap(); items.push({ blank: true, s: 0, i: 0, rot: 0 }); draw() }
@@ -1201,7 +1290,11 @@ async function openTool(t, preset) {
     <div class="row"><button class="btn" id="tClose">Close</button><button class="btn primary" id="tRun">Run</button></div>`)
   const $$ = s => m.box.querySelector(s), show = () => $$('#tChosen').textContent = files.length ? files.map(f => f.name).join(', ') : 'Nothing selected yet.'
 
-  if (preset) { files = [preset]; show() } // opened from the viewer: use the open document
+  if (preset) { // opened from the viewer: use the open document, and tick it in the list
+    files = [preset]; show()
+    const i = lib.findIndex(d => d.name === preset.name)
+    if (i >= 0) m.box.querySelectorAll('[name=lib]')[i].checked = true
+  }
 
   $$('#tUpload').onclick = async () => { const f = await pickFiles(t.accept, t.multiple); if (f.length) { files = t.multiple ? [...files, ...f] : f; show() } }
   m.box.querySelectorAll('[name=lib]').forEach(i => i.onchange = async () => {

@@ -148,13 +148,29 @@ function createWindow() {
     title: 'PDF Station',
     // dist/ is what gets packaged; public/ is only there when running from source
     icon: path.join(__dirname, '..', dev ? 'public' : 'dist', 'pdf-station-logo.png'),
-    backgroundColor: '#0b1020',
+    backgroundColor: '#faf6ee',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: true
     }
   })
+
+  // Closing with unsaved annotations or page changes: ask instead of losing them
+  win.webContents.on('will-prevent-unload', e => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning', buttons: ['Close anyway', 'Keep working'], defaultId: 1, cancelId: 1,
+      title: 'Unsaved changes', message: 'You have unsaved changes.', detail: 'If you close now, your annotations or page changes will be lost.'
+    })
+    if (choice === 0) e.preventDefault()
+  })
+
+  // The app never navigates away from itself (e.g. a file dropped outside the drop area)
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url !== win.webContents.getURL()) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url) }
+  })
+  win.webContents.session.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'))
 
   win.webContents.on('did-fail-load', (_e, code, desc, url) => {
     if (code === -3 || url.startsWith('data:')) return
@@ -192,6 +208,9 @@ function createWindow() {
 
 // Only one window: a second launch would fail to open the library (storage is locked),
 // so focus the existing window instead. (Not in dev, so `npm run dev` always opens.)
+// A separate --user-data-dir (e.g. a test profile) gets its own lock.
+const udArg = process.argv.find(a => a.startsWith('--user-data-dir='))
+if (udArg) app.setPath('userData', udArg.slice('--user-data-dir='.length))
 const primary = dev || app.requestSingleInstanceLock()
 if (!primary) app.quit()
 app.on('second-instance', () => {

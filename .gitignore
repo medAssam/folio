@@ -26,3 +26,4 @@ dist-ssr
 # build output
 release
 web-dist
+test-screenshots

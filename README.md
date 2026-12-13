@@ -41,6 +41,21 @@ Sign-in (Supabase) needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`
 (in `.env.local` locally, or in the host's environment settings). Without them the app works, but sign-in is unavailable.
 If you use Google sign-in, add the site's URL to the allowed redirect URLs in Supabase.
 
+## Publish to the Microsoft Store
+
+1. Create a developer account at https://partner.microsoft.com/dashboard/registration (individual accounts are free).
+2. In Partner Center: **Apps and games → New product → MSIX or PWA app**, then reserve the name **PDF Station** (or another name if it is taken).
+3. Open **Product identity** for the new app and copy three values into `package.json` → `build.appx`:
+   - `Package/Identity/Name` → `identityName`
+   - `Package/Identity/Publisher` (starts with `CN=`) → `publisher`
+   - `Package/Properties/PublisherDisplayName` → `publisherDisplayName`
+4. Build the Store package: `npm run dist:store`. This creates `release/PDF Station <version>.appx`. It does not need a code-signing certificate: the Store signs it.
+5. In Partner Center, start a submission: upload the `.appx` under **Packages**. Then fill in pricing, age rating, a description and at least one screenshot, and a **privacy policy URL** (required because the app has optional sign-in).
+6. The app declares `runFullTrust` (all Electron apps do). Explain it in the certification notes as: *Desktop app built with Electron; needs full trust to read and save the user's files.*
+7. Submit. Certification usually takes a few days. For each update, raise `version` in `package.json`, run `npm run dist:store` again and upload the new package.
+
+Store tile images are in `build/appx/` (made from `public/pdf-station-logo.png`).
+
 ## Electron won't start
 
 Symptoms: `npm run dev` never opens a window, or `npm install` fails while downloading Electron.
