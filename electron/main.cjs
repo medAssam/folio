@@ -10,7 +10,7 @@ const dev = process.argv.includes('--dev')
 // Never fail silently in the main process either
 process.on('uncaughtException', err => {
   console.error(err)
-  dialog.showErrorBox('PDF Station error', String((err && err.stack) || err))
+  dialog.showErrorBox('Folio error', String((err && err.stack) || err))
 })
 
 function errorPage(win, title, detail, hint) {
@@ -158,9 +158,9 @@ function createWindow() {
     height: 900,
     minWidth: 1000,
     minHeight: 700,
-    title: 'PDF Station',
+    title: 'Folio',
     // dist/ is what gets packaged; public/ is only there when running from source
-    icon: path.join(__dirname, '..', dev ? 'public' : 'dist', 'pdf-station-logo.png'),
+    icon: path.join(__dirname, '..', dev ? 'public' : 'dist', 'folio-logo.png'),
     backgroundColor: '#f6f6f7',
     autoHideMenuBar: true,
     // The app's own dark top bar is the title bar; Windows draws its buttons on top of it
@@ -204,14 +204,14 @@ function createWindow() {
 
   win.webContents.on('did-fail-load', (_e, code, desc, url) => {
     if (code === -3 || url.startsWith('data:')) return
-    errorPage(win, 'PDF Station could not start', `${desc} (${code})\n${url}`,
+    errorPage(win, 'Folio could not start', `${desc} (${code})\n${url}`,
       dev ? 'The dev server is not reachable. Run "npm run dev" again, or use "npm run dev:web" to open it in your browser.'
           : 'The app files are missing. Run "npm run build" and start again.')
   })
 
   win.webContents.on('render-process-gone', (_e, details) => {
     if (details.reason === 'clean-exit') return
-    errorPage(win, 'PDF Station stopped unexpectedly', `Reason: ${details.reason} (exit code ${details.exitCode})`,
+    errorPage(win, 'Folio stopped unexpectedly', `Reason: ${details.reason} (exit code ${details.exitCode})`,
       'This can happen with very large files. Click "Try again" to reload.')
   })
 
@@ -224,7 +224,7 @@ function createWindow() {
   } else {
     const file = path.join(__dirname, '..', 'dist', 'index.html')
     if (!fs.existsSync(file)) {
-      errorPage(win, 'PDF Station could not start', `Missing file: ${file}`, 'Run "npm run build" first, then "npm start".')
+      errorPage(win, 'Folio could not start', `Missing file: ${file}`, 'Run "npm run build" first, then "npm start".')
     } else {
       win.loadFile(file)
     }
@@ -241,6 +241,8 @@ function createWindow() {
 // A separate --user-data-dir (e.g. a test profile) gets its own lock.
 const udArg = process.argv.find(a => a.startsWith('--user-data-dir='))
 if (udArg) app.setPath('userData', udArg.slice('--user-data-dir='.length))
+// The app was called "PDF Station" before: keep using that data folder so the library is still there
+else app.setPath('userData', path.join(app.getPath('appData'), 'PDF Station'))
 const primary = dev || app.requestSingleInstanceLock()
 if (!primary) app.quit()
 Menu.setApplicationMenu(null) // no File/Edit/View menu bar: the app has its own

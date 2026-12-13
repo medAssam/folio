@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PDF Station</title>
+    <title>Folio</title>
     <script>
       // Never fail silently: show a readable error if the app can't start.
       (function () {
@@ -24,7 +24,7 @@
             : 'position:fixed;inset:0;z-index:99999;background:#f7f7f8;color:#222;padding:48px;font:14px/1.6 system-ui,sans-serif;overflow:auto'
           box.innerHTML = started
             ? '<b>Something went wrong:</b> ' + esc(msg) + ' <button style="float:right" onclick="this.parentNode.remove()">Dismiss</button>'
-            : '<h2 style="margin:0 0 12px">PDF Station could not start</h2><p>The error was:</p><pre style="white-space:pre-wrap;background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px">' +
+            : '<h2 style="margin:0 0 12px">Folio could not start</h2><p>The error was:</p><pre style="white-space:pre-wrap;background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px">' +
               esc(errors.join('\n\n')) + '</pre><p>Try reloading (Ctrl+R). If you are running from source, run <code>npm install</code> and then <code>npm run dev:web</code>.</p>'
         }
         window.addEventListener('error', function (e) {

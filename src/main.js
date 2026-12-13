@@ -4,7 +4,7 @@ import { icon } from './icons.js'
 // Heavy libraries load on first use (faster startup). See the 'lazy libraries' block below.
 
 // public/ files must be relative so they load both on a website and from file:// in Electron
-const LOGO = import.meta.env.BASE_URL + 'pdf-station-logo.png'
+const LOGO = import.meta.env.BASE_URL + 'folio-logo.png'
 
 // apply the saved theme before anything renders (light by default)
 if (window.pdfStation) document.documentElement.classList.add('desktop')
@@ -22,7 +22,7 @@ const opened = new Promise((res, rej) => {
   }
   r.onsuccess = () => res(r.result)
   r.onerror = () => rej(r.error)
-  r.onblocked = () => rej(new Error('Your library is open in another PDF Station window. Close it and try again.'))
+  r.onblocked = () => rej(new Error('Your library is open in another Folio window. Close it and try again.'))
 })
 // ask the browser not to clear the library when disk space runs low
 navigator.storage?.persist?.().catch(() => {})
@@ -73,7 +73,7 @@ const base = f => f.name.replace(/\.[^.]+$/, '')
 const loadLib = async f => {
   const d = await PDFDocument.load(await f.arrayBuffer(), { ignoreEncryption: true })
   // pdf-lib cannot decrypt: changing a locked PDF would produce a broken file
-  if (d.isEncrypted) throw new Error(`"${f.name}" is password-protected. PDF Station can open it, but cannot change it.`)
+  if (d.isEncrypted) throw new Error(`"${f.name}" is password-protected. Folio can open it, but cannot change it.`)
   return d
 }
 const asPdf = async d => new Blob([await d.save()], { type: 'application/pdf' })
@@ -575,7 +575,7 @@ async function openDocEditor(name, file, template) {
 $('#app').innerHTML = `
 <div class="app">
   <header class="topbar">
-    <div class="brand"><img src="${LOGO}" alt=""><span>PDF <b>Station</b></span></div>
+    <div class="brand"><img src="${LOGO}" alt=""><span>Folio</span></div>
     <nav class="toptabs" aria-label="Main">
       <button data-view="dashboard">Home</button>
       <button data-view="tools">Tools</button>
@@ -1185,7 +1185,7 @@ async function openViewer(name, file) {
       openFileMenu({
         title: name, kind: isPdf ? 'PDF document' : (CATS[ext(name)] || 'File').toLowerCase().replace(/^./, c => c.toUpperCase()) + ' file', start: 'info',
         info: [['Type', CATS[ext(name)] || ext(name).toUpperCase()], ['Size', size(file.size)], ['Pages', isPdf && pdf ? pdf.numPages : null],
-          ['Annotations', isPdf ? String(anns.length) : null], ['Location', 'Your PDF Station library']],
+          ['Annotations', isPdf ? String(anns.length) : null], ['Location', 'Your Folio library']],
         save: isPdf ? { label: 'Save a copy', run: () => vAct('savecopy') } : null,
         saveAs: [
           ...(isPdf ? [{ label: 'Save annotated copy', desc: 'Your annotations become part of a new PDF in your library', icon: 'save', run: () => vAct('savecopy') },
@@ -1471,7 +1471,7 @@ document.addEventListener('click', async e => {
   if (a === 'new') openDocEditor()
   if (a === 'open') pickAny()
   if (a === 'continue') docAction('open', Number(b.dataset.id))
-  if (a === 'templates') openFileMenu({ title: 'PDF Station', minimal: true, start: 'new' })
+  if (a === 'templates') openFileMenu({ title: 'Folio', minimal: true, start: 'new' })
 })
 
 function renderTools() {

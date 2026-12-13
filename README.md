@@ -1,4 +1,4 @@
-# PDF Station
+# Folio
 
 A PDF app that runs as a **desktop app** (Electron) and as a **website** from the same code.
 
@@ -15,12 +15,12 @@ npm start           # build, then open the desktop app
 
 ```powershell
 npm run build:web   # static website in dist/
-npm run dist        # Windows installer in release/  ("PDF Station Setup x.y.z.exe")
+npm run dist        # Windows installer in release/  ("Folio Setup x.y.z.exe")
 ```
 
 ### Update the installed desktop app
 
-The app installed in `C:\Program Files\PDF Station` (the one your desktop shortcut opens) is a **copy**.
+The app installed in `C:\Program Files\Folio` (the one your desktop shortcut opens) is a **copy**.
 It does not change when the code changes. After making changes, update it with:
 
 ```powershell
@@ -44,17 +44,17 @@ If you use Google sign-in, add the site's URL to the allowed redirect URLs in Su
 ## Publish to the Microsoft Store
 
 1. Create a developer account at https://partner.microsoft.com/dashboard/registration (individual accounts are free).
-2. In Partner Center: **Apps and games → New product → MSIX or PWA app**, then reserve the name **PDF Station** (or another name if it is taken).
+2. In Partner Center: **Apps and games → New product → MSIX or PWA app**, then reserve the name **Folio** (or another name if it is taken).
 3. Open **Product identity** for the new app and copy three values into `package.json` → `build.appx`:
    - `Package/Identity/Name` → `identityName`
    - `Package/Identity/Publisher` (starts with `CN=`) → `publisher`
    - `Package/Properties/PublisherDisplayName` → `publisherDisplayName`
-4. Build the Store package: `npm run dist:store`. This creates `release/PDF Station <version>.appx`. It does not need a code-signing certificate: the Store signs it.
+4. Build the Store package: `npm run dist:store`. This creates `release/Folio <version>.appx`. It does not need a code-signing certificate: the Store signs it.
 5. In Partner Center, start a submission: upload the `.appx` under **Packages**. Then fill in pricing, age rating, a description and at least one screenshot, and a **privacy policy URL** (required because the app has optional sign-in).
 6. The app declares `runFullTrust` (all Electron apps do). Explain it in the certification notes as: *Desktop app built with Electron; needs full trust to read and save the user's files.*
 7. Submit. Certification usually takes a few days. For each update, raise `version` in `package.json`, run `npm run dist:store` again and upload the new package.
 
-Store tile images are in `build/appx/` (made from `public/pdf-station-logo.png`).
+Store tile images are in `build/appx/` (made from `public/folio-logo.svg` with `npx electron scripts/make-icons.cjs`).
 
 ## Electron won't start
 

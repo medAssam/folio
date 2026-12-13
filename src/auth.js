@@ -9,9 +9,9 @@ document.body.insertAdjacentHTML('beforeend', `
         ×
       </button>
 
-      <div class="auth-logo">PDF</div>
+      <img class="auth-logo" src="${import.meta.env.BASE_URL}folio-logo.png" alt="">
 
-      <h1>PDF Station</h1>
+      <h1>Folio</h1>
       <p class="auth-subtitle">Your documents. Anywhere.</p>
 
       <div id="authForm">
@@ -111,7 +111,7 @@ switchMode.addEventListener('click', function() {
 
   document.querySelector('#authDescription').textContent =
     isRegistering
-      ? 'Create your personal PDF Station workspace.'
+      ? 'Create your personal Folio workspace.'
       : 'Sign in to access your workspace.'
 
   emailButton.textContent =

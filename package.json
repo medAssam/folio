@@ -1,8 +1,8 @@
 {
   "name": "pdf-station",
   "version": "1.0.0",
-  "description": "A modern PDF management application",
-  "productName": "PDF Station",
+  "description": "Folio: read, sign, create and convert documents",
+  "productName": "Folio",
   "main": "electron/main.cjs",
   "private": true,
   "scripts": {
@@ -23,7 +23,7 @@
   },
   "build": {
     "appId": "com.pdfstation.app",
-    "productName": "PDF Station",
+    "productName": "Folio",
     "asar": true,
     "directories": {
       "output": "release"
@@ -37,20 +37,20 @@
       "target": [
         "nsis"
       ],
-      "icon": "public/pdf-station-logo.png"
+      "icon": "public/folio-logo.png"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "PDF Station",
+      "shortcutName": "Folio",
       "deleteAppDataOnUninstall": false
     },
     "appx": {
       "applicationId": "PDFStation",
       "identityName": "PDFStation",
-      "displayName": "PDF Station",
+      "displayName": "Folio",
       "publisher": "CN=REPLACE-WITH-PUBLISHER-ID-FROM-PARTNER-CENTER",
       "publisherDisplayName": "REPLACE WITH YOUR PUBLISHER NAME",
       "backgroundColor": "#111113",

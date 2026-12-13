@@ -15,5 +15,5 @@ if (!setups.length) {
   process.exit(1)
 }
 
-console.log('Opening', path.basename(setups[0]), '- close PDF Station if it is open, then follow the installer.')
+console.log('Opening', path.basename(setups[0]), '- close Folio (or PDF Station) if it is open, then follow the installer.')
 spawn(setups[0], [], { detached: true, stdio: 'ignore' }).unref()

@@ -1,4 +1,4 @@
-/* PDF Station: white + red theme, with a black top bar */
+/* Folio: white + red theme, with a black top bar */
 
 :root {
   --bg: #f6f6f7;          /* page */
@@ -488,3 +488,5 @@ button.brow:hover { background: var(--surface-2); }
 .feat b { display: block; margin-bottom: 4px; }
 .feat small { color: var(--muted); font-size: 13px; line-height: 1.5; }
 @media (max-width: 1100px) { .hero-art { display: none; } .feats { grid-template-columns: 1fr; } }
+img.auth-logo { background: none; border-radius: 12px; }
+.topbar .brand span { font-size: 19px; letter-spacing: -.01em; }

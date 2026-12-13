@@ -1,6 +1,6 @@
 # Microsoft Store listing – text to paste into Partner Center
 
-**Product name:** PDF Station
+**Product name:** Folio
 
 **Category:** Productivity
 
@@ -8,7 +8,7 @@
 View, annotate, organize and convert PDFs – fast, private and fully offline.
 
 **Description:**
-PDF Station is a simple, fast PDF workspace for your desktop.
+Folio is a simple, fast PDF workspace for your desktop.
 
 • View PDFs with page thumbnails, search, zoom and night reading
 • Annotate: highlight, draw, add shapes, text notes and your signature
