@@ -725,6 +725,7 @@ async function openViewer(name, file) {
     ${ib('print', 'Print', 'data-v="print"', 'pdf-only')}
     ${ib('download', 'Download original', 'data-v="save"')}
     <span class="sep pdf-only" hidden></span>
+    <button class="btn" data-v="tools" data-tip="Run a tool on this file">${icon('tools', 16)}<span class="lbl">Tools</span>${icon('down', 14)}</button>
     <button class="btn pdf-only" data-v="export" data-tip="Download a copy with your annotations" hidden>${icon('download', 16)}<span class="lbl">Export annotated</span></button>
     <button class="btn primary pdf-only" data-v="savecopy" data-tip="Save an annotated copy to your library" hidden>${icon('save', 16)}<span class="lbl">Save copy</span></button>
   </div>
@@ -925,6 +926,13 @@ async function openViewer(name, file) {
       obs && obs.disconnect(); pdf && pdf.destroy(); v.remove(); hideTip(); refresh()
     }
     if (a === 'save') download(file, name)
+    if (a === 'tools') {
+      const fit = tools.filter(t => t.accept.split(',').includes('.' + ext(name)))
+      if (!fit.length) return toast('No tools work on this file type yet.', 'info')
+      const r = ev.target.closest('[data-v]').getBoundingClientRect()
+      const curFile = new File([file], name, { type: file.type })
+      contextMenu(r.left, r.bottom + 6, fit.map(t => [t.name, t.icon, () => openTool(t, curFile)]))
+    }
     if (a === 'next') goto(cur + 1)
     if (a === 'prev') goto(cur - 1)
     if (a === 'in') setZoom(zoom + .25)
@@ -1098,7 +1106,7 @@ async function openOrganizer(name, file) {
 // ==========================================
 // tools
 // ==========================================
-async function openTool(t) {
+async function openTool(t, preset) {
   const lib = (await db.all()).filter(d => t.accept.split(',').includes('.' + ext(d.name)))
   let files = []
   const m = modal(`<h3>${toolTile(t, 18)}${t.name}</h3><div class="sub">${t.desc}</div>
@@ -1111,6 +1119,8 @@ async function openTool(t) {
     <div class="error" id="tErr" role="alert"></div><div id="tOut"></div>
     <div class="row"><button class="btn" id="tClose">Close</button><button class="btn primary" id="tRun">Run</button></div>`)
   const $$ = s => m.box.querySelector(s), show = () => $$('#tChosen').textContent = files.length ? files.map(f => f.name).join(', ') : 'Nothing selected yet.'
+
+  if (preset) { files = [preset]; show() } // opened from the viewer: use the open document
 
   $$('#tUpload').onclick = async () => { const f = await pickFiles(t.accept, t.multiple); if (f.length) { files = t.multiple ? [...files, ...f] : f; show() } }
   m.box.querySelectorAll('[name=lib]').forEach(i => i.onchange = async () => {
