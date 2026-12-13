@@ -410,6 +410,7 @@ function pickFiles(accept, multiple) {
 function setTheme(t) {
   document.documentElement.dataset.theme = t
   try { localStorage.setItem('pdfstation.theme', t) } catch {}
+  window.pdfStation?.setTitleBarColor?.(getComputedStyle(document.documentElement).getPropertyValue('--dark').trim())
   const b = $('#themeBtn'); if (!b) return
   const tip = t === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
   b.innerHTML = icon(t === 'dark' ? 'sun' : 'moon'); b.dataset.tip = tip; b.setAttribute('aria-label', tip)

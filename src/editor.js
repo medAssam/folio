@@ -13,7 +13,7 @@ const DRAFT = 'pdfstation.draft'
 export const CONTENT_CSS = `
   body { font: 11pt/1.5 Calibri, Arial, sans-serif; color: #111 }
   p { margin: 0 0 8pt } h1 { font-size: 20pt; margin: 12pt 0 8pt; color: #1f2d3d } h2 { font-size: 16pt; margin: 10pt 0 6pt; color: #1f2d3d }
-  h3 { font-size: 13pt; margin: 8pt 0 4pt; color: #1f2d3d } blockquote { margin: 8pt 0; padding: 4pt 12pt; border-left: 3pt solid #c99b40; color: #444; font-style: italic }
+  h3 { font-size: 13pt; margin: 8pt 0 4pt; color: #1f2d3d } blockquote { margin: 8pt 0; padding: 4pt 12pt; border-left: 3pt solid #d32f2f; color: #444; font-style: italic }
   ul, ol { margin: 0 0 8pt; padding-left: 24pt } img { max-width: 100%; height: auto }
   table { border-collapse: collapse; width: 100%; margin: 6pt 0 } td, th { border: 1px solid #999; padding: 4pt 6pt; vertical-align: top; min-width: 20px }
   a { color: #1a5fb4 } hr { border: 0; border-top: 1px solid #999; margin: 10pt 0 }
@@ -31,7 +31,7 @@ const group = (label, rows) => `<div class="egroup"><div class="erows">${rows.ma
  */
 export function openEditor({ name = 'Untitled document', html = '' } = {}, deps) {
   const { h, toast, modal, ask, confirmBox, contextMenu, saveDoc, unsaved, LOGO } = deps
-  let layout = { size: 'A4', orient: 'portrait', margin: 'Normal' }, dirty = false, zoom = 1, saved = null, draftTimer
+  let layout = { size: 'A4', orient: 'portrait', margin: 'Normal' }, hf = { header: '', footer: '', pageNum: false }, dirty = false, zoom = 1, saved = null, draftTimer
 
   // offer to restore a document that was not saved (app closed or crashed)
   let draft = null
@@ -69,6 +69,7 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
     </div>
     <div class="rpanel" data-epanel="insert" role="toolbar" hidden>
       ${rb('image', 'Picture', 'data-e="image"')}${rb('table', 'Table', 'data-e="table"')}${rb('link', 'Link', 'data-e="link"')}<span class="rsep"></span>
+      ${rb('header', 'Header', 'data-e="header"')}${rb('footer', 'Footer', 'data-e="footer"')}${rb('hash', 'Page numbers', 'data-e="pnum"')}<span class="rsep"></span>
       ${rb('pageBreak', 'Page break', 'data-e="pb"')}${rb('hr', 'Line', 'data-e="hr"')}${rb('calendar', 'Date', 'data-e="date"')}
     </div>
     <div class="rpanel" data-epanel="layout" role="toolbar" hidden>
@@ -78,7 +79,12 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
       ${rb('portrait', 'Portrait', 'data-e="portrait"')}${rb('landscape', 'Landscape', 'data-e="landscape"')}
     </div>
   </div>
-  <div class="ebody"><div class="sheet" contenteditable="true" spellcheck="true" aria-label="Document"></div></div>
+  <div class="ebody"><div class="paper">
+    <div class="hf hdr" contenteditable="plaintext-only" data-ph="Header: same on every page" aria-label="Header" hidden></div>
+    <div class="sheet" contenteditable="true" spellcheck="true" aria-label="Document"></div>
+    <div class="hf ftr" contenteditable="plaintext-only" data-ph="Footer: same on every page" aria-label="Footer" hidden></div>
+    <span class="pnum" hidden>Page 1 of 1</span>
+  </div></div>
   <div class="estatus"><span id="eWords"></span><span style="flex:1"></span>
     <button class="ebtn" data-e="zout" aria-label="Zoom out">${icon('zoomOut', 16)}</button>
     <input type="range" id="eZoom" min="50" max="200" step="10" value="100" aria-label="Zoom"><span id="eZoomL">100%</span>
@@ -134,7 +140,7 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
   function changed() {
     dirty = true; q('#eState').textContent = 'Unsaved changes'
     clearTimeout(draftTimer); draftTimer = setTimeout(() => {
-      try { localStorage.setItem(DRAFT, JSON.stringify({ name: docName(), html: sheet.innerHTML, layout, t: Date.now() })) } catch {}
+      try { localStorage.setItem(DRAFT, JSON.stringify({ name: docName(), html: sheet.innerHTML, layout, hf, t: Date.now() })) } catch {}
       stats()
     }, 800)
   }
@@ -144,9 +150,25 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
     const last = sheet.lastElementChild, top = sheet.getBoundingClientRect().top
     const used = last ? (last.getBoundingClientRect().bottom - top) / zoom - mm2px(m) : 0
     const pages = Math.max(1, Math.ceil(used / mm2px(ph - 2 * m))) + sheet.querySelectorAll('.pb').length
+    q('.pnum').textContent = `Page 1 of ${pages}`
     q('#eWords').textContent = `${words} word${words === 1 ? '' : 's'} · about ${pages} page${pages === 1 ? '' : 's'}`
   }
   sheet.addEventListener('input', changed)
+  const hdr = q('.hdr'), ftr = q('.ftr')
+  const syncHf = () => {
+    hf.header = hdr.textContent.replace(/\s+/g, ' ').trim(); hf.footer = ftr.textContent.replace(/\s+/g, ' ').trim()
+    hdr.hidden = !hf.header && document.activeElement !== hdr && !hdr.dataset.open
+    ftr.hidden = !hf.footer && document.activeElement !== ftr && !ftr.dataset.open
+    q('.pnum').hidden = !hf.pageNum
+    q('[data-e=pnum]').classList.toggle('on', hf.pageNum)
+    q('[data-e=header]').classList.toggle('on', !hdr.hidden); q('[data-e=footer]').classList.toggle('on', !ftr.hidden)
+  }
+  for (const el of [hdr, ftr]) {
+    el.addEventListener('input', () => { changed(); syncHf() })
+    el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sheet.focus() } })
+    el.addEventListener('blur', () => { delete el.dataset.open; syncHf() })
+  }
+  const openHf = el => { el.dataset.open = 1; el.hidden = false; el.focus(); syncHf() }
   const docName = () => (q('#eName').value.trim() || 'Untitled document').replace(/[\\/:*?"<>|]/g, '-')
   q('#eName').addEventListener('input', changed)
 
@@ -155,6 +177,8 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
   function applyLayout() {
     const [w, hh] = pageMm(), m = MARGINS[layout.margin]
     Object.assign(sheet.style, { width: w + 'mm', minHeight: hh + 'mm', padding: m + 'mm' })
+    for (const el of [hdr, ftr, q('.pnum')]) Object.assign(el.style, { left: m + 'mm', right: m + 'mm' })
+    hdr.style.top = (m / 2) + 'mm'; ftr.style.bottom = q('.pnum').style.bottom = (m / 2) + 'mm'
     q('#eSizeP').value = layout.size; q('#eMargin').value = layout.margin
     q('[data-e=portrait]').classList.toggle('on', layout.orient === 'portrait')
     q('[data-e=landscape]').classList.toggle('on', layout.orient === 'landscape')
@@ -162,7 +186,7 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
   }
   q('#eSizeP').onchange = e => { layout.size = e.target.value; applyLayout(); changed() }
   q('#eMargin').onchange = e => { layout.margin = e.target.value; applyLayout(); changed() }
-  const setZoom = z => { zoom = Math.min(2, Math.max(.5, z)); sheet.style.zoom = zoom; q('#eZoom').value = Math.round(zoom * 100); q('#eZoomL').textContent = Math.round(zoom * 100) + '%' }
+  const setZoom = z => { zoom = Math.min(2, Math.max(.5, z)); q('.paper').style.zoom = zoom; q('#eZoom').value = Math.round(zoom * 100); q('#eZoomL').textContent = Math.round(zoom * 100) + '%' }
   q('#eZoom').oninput = e => setZoom(e.target.value / 100)
 
   // ---------- font controls ----------
@@ -256,8 +280,14 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
   function fullHtml() {
     const [w, hh] = pageMm()
     return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(docName())}</title><style>
-      @page { size: ${w}mm ${hh}mm; margin: ${MARGINS[layout.margin]}mm } body { margin: 0 } ${CONTENT_CSS}</style></head>
+      @page { size: ${w}mm ${hh}mm; margin: ${MARGINS[layout.margin]}mm; ${marginBoxes()} } body { margin: 0 } ${CONTENT_CSS}</style></head>
       <body>${sheet.innerHTML}</body></html>`
+  }
+  function marginBoxes() {
+    const str = t => '"' + t.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/</g, '\\3C ') + '"', box = 'font: 9pt Calibri, Arial, sans-serif; color: #555'
+    return (hf.header ? `@top-left { content: ${str(hf.header)}; ${box} }` : '') +
+      (hf.footer ? `@bottom-left { content: ${str(hf.footer)}; ${box} }` : '') +
+      (hf.pageNum ? `@bottom-right { content: "Page " counter(page) " of " counter(pages); ${box} }` : '')
   }
   const cleanSaved = () => { dirty = false; q('#eState').textContent = 'Saved'; try { localStorage.removeItem(DRAFT) } catch {} }
 
@@ -281,7 +311,7 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
   async function saveWord() {
     const btn = q('[data-e=save]'); btn.disabled = true
     try {
-      const blob = await toDocx(sheet, layout, pageMm())
+      const blob = await toDocx(sheet, layout, pageMm(), hf, zoom)
       const f = new File([blob], docName() + '.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
       await saveDoc(f); saved = f.name; cleanSaved(); toast(`Saved "${f.name}" to your library`)
     } catch (e) { console.error(e); toast('Could not save: ' + e.message, 'error') }
@@ -311,6 +341,9 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
     if (a === 'image') pickImage()
     if (a === 'table') insertTable()
     if (a === 'link') insertLink()
+    if (a === 'header') openHf(hdr)
+    if (a === 'footer') openHf(ftr)
+    if (a === 'pnum') { hf.pageNum = !hf.pageNum; syncHf(); changed() }
     if (a === 'pb') insertHtml('<div class="pb" contenteditable="false"></div><p><br></p>')
     if (a === 'hr') exec('insertHorizontalRule')
     if (a === 'date') exec('insertText', new Date().toLocaleDateString())
@@ -333,11 +366,11 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
   }
   addEventListener('keydown', onKey)
 
-  applyLayout(); stats()
+  applyLayout(); stats(); syncHf()
   if (!html && draft?.html && Date.now() - draft.t < 30 * 864e5) {
     const when = new Date(draft.t).toLocaleString()
     confirmBox(`Restore "${draft.name}", which was not saved (${when})?`, 'Restore').then(yes => {
-      if (yes) { sheet.innerHTML = draft.html; q('#eName').value = draft.name; layout = { ...layout, ...draft.layout }; applyLayout(); changed() }
+      if (yes) { sheet.innerHTML = draft.html; q('#eName').value = draft.name; layout = { ...layout, ...draft.layout }; applyLayout(); if (draft.hf) { hf = draft.hf; hdr.textContent = hf.header; ftr.textContent = hf.footer; syncHf() } changed() }
       else try { localStorage.removeItem(DRAFT) } catch {}
     })
   }
@@ -347,7 +380,7 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
 }
 
 // ---------- HTML → .docx (formatting read from the page as shown) ----------
-async function toDocx(sheet, layout, [wMm, hMm]) {
+async function toDocx(sheet, layout, [wMm, hMm], hf, zoom = 1) {
   const D = await import('docx')
   const tw = mm => Math.round(mm * 1440 / 25.4) // twips
   const contentPx = mm2px(wMm - 2 * MARGINS[layout.margin])
@@ -364,7 +397,7 @@ async function toDocx(sheet, layout, [wMm, hMm]) {
       const c = document.createElement('canvas'); c.width = img.naturalWidth || 1; c.height = img.naturalHeight || 1
       try { c.getContext('2d').drawImage(img, 0, 0); data = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/png'))).arrayBuffer()); type = 'png' } catch { return null }
     }
-    const w = Math.min(img.getBoundingClientRect().width / (parseFloat(sheet.style.zoom) || 1) || img.naturalWidth, contentPx)
+    const w = Math.min(img.getBoundingClientRect().width / zoom || img.naturalWidth, contentPx)
     const hgt = w * (img.naturalHeight || 1) / (img.naturalWidth || 1)
     return new D.ImageRun({ type: type === 'jpeg' ? 'jpg' : type, data, transformation: { width: Math.round(w), height: Math.round(hgt) } })
   }
@@ -409,7 +442,7 @@ async function toDocx(sheet, layout, [wMm, hMm]) {
       const t = n.tagName
       if (n.classList.contains('pb')) out.push(new D.Paragraph({ children: [new D.PageBreak()] }))
       else if (t === 'H1' || t === 'H2' || t === 'H3') out.push(await para(n, { heading: D.HeadingLevel['HEADING_' + t[1]] }))
-      else if (t === 'BLOCKQUOTE') out.push(await para(n, { indent: { left: 567 }, border: { left: { style: D.BorderStyle.SINGLE, size: 18, color: 'C99B40', space: 8 } } }))
+      else if (t === 'BLOCKQUOTE') out.push(await para(n, { indent: { left: 567 }, border: { left: { style: D.BorderStyle.SINGLE, size: 18, color: 'D32F2F', space: 8 } } }))
       else if (t === 'HR') out.push(new D.Paragraph({ border: { bottom: { style: D.BorderStyle.SINGLE, size: 6, color: '999999', space: 1 } } }))
       else if (t === 'UL' || t === 'OL') await list(n, 0, out)
       else if (t === 'TABLE') {
@@ -440,12 +473,18 @@ async function toDocx(sheet, layout, [wMm, hMm]) {
   }
 
   const children = await blocks(sheet)
+  const small = { size: 18, color: '555555', font: 'Calibri' }
+  const footerRuns = [...(hf.footer ? [new D.TextRun({ text: hf.footer, ...small })] : []),
+    ...(hf.pageNum ? [new D.TextRun({ text: hf.footer ? '\t' : '', ...small }), new D.TextRun({ children: ['Page ', D.PageNumber.CURRENT, ' of ', D.PageNumber.TOTAL_PAGES], ...small })] : [])]
+  const rightTab = { tabStops: [{ type: D.TabStopType.RIGHT, position: tw(wMm - 2 * MARGINS[layout.margin]) }] }
   const doc = new D.Document({
     numbering: { config: [{ reference: 'num', levels: Array.from({ length: 9 }, (_, l) => ({ level: l, format: D.LevelFormat.DECIMAL, text: `%${l + 1}.`, alignment: D.AlignmentType.START, style: { paragraph: { indent: { left: 720 * (l + 1), hanging: 360 } } } })) }] },
     sections: [{
       properties: { page: {
         size: { width: tw(Math.min(wMm, hMm)), height: tw(Math.max(wMm, hMm)), orientation: layout.orient === 'landscape' ? D.PageOrientation.LANDSCAPE : D.PageOrientation.PORTRAIT },
         margin: Object.fromEntries(['top', 'right', 'bottom', 'left'].map(k => [k, tw(MARGINS[layout.margin])])) } },
+      headers: hf.header ? { default: new D.Header({ children: [new D.Paragraph({ children: [new D.TextRun({ text: hf.header, ...small })] })] }) } : undefined,
+      footers: footerRuns.length ? { default: new D.Footer({ children: [new D.Paragraph({ children: footerRuns, ...rightTab, alignment: hf.footer ? undefined : D.AlignmentType.RIGHT })] }) } : undefined,
       children: children.length ? children : [new D.Paragraph('')]
     }]
   })

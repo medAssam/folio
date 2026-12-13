@@ -146,6 +146,12 @@ ipcMain.handle('html:to-pdf', async (_event, html, page) => {
   }
 })
 
+// The Windows buttons in the top bar follow the app theme (light / dark)
+ipcMain.on('titlebar:color', (e, color) => {
+  const w = BrowserWindow.fromWebContents(e.sender)
+  if (w && typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) try { w.setTitleBarOverlay({ color, symbolColor: '#f4f4f5' }) } catch {}
+})
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1400,
@@ -155,11 +161,11 @@ function createWindow() {
     title: 'PDF Station',
     // dist/ is what gets packaged; public/ is only there when running from source
     icon: path.join(__dirname, '..', dev ? 'public' : 'dist', 'pdf-station-logo.png'),
-    backgroundColor: '#faf6ee',
+    backgroundColor: '#f6f6f7',
     autoHideMenuBar: true,
     // The app's own dark top bar is the title bar; Windows draws its buttons on top of it
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#221d17', symbolColor: '#f1e8d6', height: 56 },
+    titleBarOverlay: { color: '#111113', symbolColor: '#f4f4f5', height: 56 },
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
