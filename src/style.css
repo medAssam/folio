@@ -308,6 +308,8 @@ svg.ann.on { pointer-events: auto; cursor: crosshair; touch-action: none; }
 .auth-switch { margin-top: 20px; text-align: center; color: var(--muted); font-size: 13px; }
 #switchMode { padding: 4px; color: var(--gold-text); }
 #authMessage { margin-top: 12px; color: var(--danger); font-size: 13px; }
+.auth-skip { display: block; width: 100%; margin-top: 12px; padding: 8px !important; color: var(--muted); font-weight: 500 !important; }
+.auth-skip:hover { color: var(--text); background: var(--surface-2); }
 .auth-footer { margin-top: 24px; text-align: center; color: var(--muted); font-size: 11px; }
 
 /* ---------- smaller windows (down to tablet) ---------- */

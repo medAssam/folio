@@ -18,6 +18,17 @@ npm run build:web   # static website in dist/
 npm run dist        # Windows installer in release/  ("PDF Station Setup x.y.z.exe")
 ```
 
+### Update the installed desktop app
+
+The app installed in `C:\Program Files\PDF Station` (the one your desktop shortcut opens) is a **copy**.
+It does not change when the code changes. After making changes, update it with:
+
+```powershell
+npm run install:desktop   # builds the installer, then opens it; click through to update
+```
+
+`npm run dev` and `npm start` always run the latest code from this folder.
+
 ### Deploy the website
 
 `dist/` is a plain static site with relative paths, so it works on any static host:

@@ -14,7 +14,8 @@
     "start": "npm run build && node scripts/electron.cjs",
     "pack": "npm run build && electron-builder --dir",
     "dist": "npm run build && electron-builder --win nsis",
-    "fix:electron": "node node_modules/electron/install.js"
+    "install:desktop": "npm run dist && node scripts/open-installer.cjs",
+    "fix:electron":"node node_modules/electron/install.js"
   },
   "engines": {
     "node": ">=20"

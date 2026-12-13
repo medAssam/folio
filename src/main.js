@@ -462,9 +462,21 @@ $('#app').innerHTML = `
 
 setTheme(document.documentElement.dataset.theme || 'light')
 $('#themeBtn').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')
-$('#accountButton').onclick = () => {
+// Sign-in is optional: nothing in the app needs an account.
+$('#accountButton').onclick = e => {
+  const user = window.authUser && window.authUser()
+  if (user) {
+    const r = e.currentTarget.getBoundingClientRect()
+    return contextMenu(r.right - 200, r.bottom + 8, [
+      ['Signed in as ' + user.email, 'user', () => {}],
+      '-',
+      ['Sign out', 'left', async () => {
+        try { await window.signOut(); toast('Signed out') } catch (err) { toast('Could not sign out: ' + err.message, 'error') }
+      }]
+    ])
+  }
   if (window.openAuthModal) window.openAuthModal()
-  else toast('Sign-in is not available right now.', 'info')
+  else toast('Sign-in is not available right now. Everything else works without an account.', 'info')
 }
 
 if (window.refreshAccountButton) window.refreshAccountButton()

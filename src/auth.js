@@ -50,8 +50,12 @@ document.body.insertAdjacentHTML('beforeend', `
         </p>
       </div>
 
+      <button id="skipAuth" type="button" class="auth-skip">
+        Continue without an account
+      </button>
+
       <p class="auth-footer">
-        Secure cloud workspace powered by Supabase.
+        Signing in is optional. Your files always stay on this computer.
       </p>
     </div>
   </div>
@@ -64,15 +68,38 @@ const googleButton = document.querySelector('#googleButton')
 const authMessage = document.querySelector('#authMessage')
 const switchMode = document.querySelector('#switchMode')
 
+// Sign-in is optional: the screen only appears when the user clicks the account button.
 authScreen.hidden = true
 
-window.openAuthModal = function() {
-  authScreen.hidden = false
-  authScreen.style.display = 'flex'
+// Google sign-in redirects back to a web address, which a desktop window (file://) can't receive.
+const isDesktop = !!window.pdfStation
+if (isDesktop) {
+  googleButton.hidden = true
+  document.querySelector('.auth-divider').hidden = true
 }
 
-document.querySelector('#closeAuth').onclick = function() {
+let currentUser = null
+
+window.openAuthModal = function() {
+  authMessage.textContent = ''
+  authScreen.hidden = false
+  authScreen.style.display = 'flex'
+  document.querySelector('#authEmail').focus()
+}
+
+const closeAuth = function() {
   authScreen.hidden = true
+}
+document.querySelector('#closeAuth').onclick = closeAuth
+document.querySelector('#skipAuth').onclick = closeAuth
+authScreen.addEventListener('mousedown', e => { if (e.target === authScreen) closeAuth() })
+authScreen.addEventListener('keydown', e => { if (e.key === 'Escape') closeAuth() })
+
+// used by the account button in main.js
+window.authUser = () => currentUser
+window.signOut = async function() {
+  const { error } = await supabase.auth.signOut()
+  if (error) throw error
 }
 let isRegistering = false
 
@@ -150,6 +177,7 @@ googleButton.addEventListener('click', async function() {
 })
 
 function updateAccount(user) {
+  currentUser = user
   const button = document.querySelector('#accountButton')
   if (!button) return
 
