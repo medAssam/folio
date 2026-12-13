@@ -106,9 +106,64 @@ const text = (id, label, def = '', ph = '') => ({ id, label, type: 'text', def, 
 const num = (id, label, def) => ({ id, label, type: 'number', def })
 const select = (id, label, options, def) => ({ id, label, type: 'select', options, def: def ?? options[0] })
 
+// ---------- any file -> PDF ----------
+// Desktop: real formatted PDF via Chromium's print engine. Web: text-only fallback.
+const DOC_CSS = 'body{font:11pt/1.5 Calibri,Arial,sans-serif;color:#111;margin:0}img{max-width:100%}table{border-collapse:collapse;margin:8px 0}td,th{border:1px solid #bbb;padding:3px 6px;font-size:9pt}pre{white-space:pre-wrap;font:10pt Consolas,monospace}h3{margin:16px 0 6px}'
+const htmlEsc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
+
+async function textToPdf(text) {
+  const d = await PDFDocument.create(), font = await d.embedFont(StandardFonts.Helvetica)
+  const size = 11, lh = 15, W = 595, H = 842, M = 56
+  let page = d.addPage([W, H]), y = H - M, line = ''
+  const flush = () => { if (y < M) { page = d.addPage([W, H]); y = H - M } page.drawText(line, { x: M, y, size, font }); y -= lh; line = '' }
+  for (const para of text.split(/\r?\n/)) {
+    for (const w of para.replace(/\t/g, '    ').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?').split(' ')) {
+      const t = line ? line + ' ' + w : w
+      if (line && font.widthOfTextAtSize(t, size) > W - 2 * M) { flush(); line = w } else line = t
+    }
+    flush()
+  }
+  return asPdf(d)
+}
+
+async function toPdf(f) {
+  const e = ext(f.name), done = blob => new File([blob], base(f) + '.pdf', { type: 'application/pdf' })
+  const desktop = window.pdfStation
+  if (e === 'pdf') return f
+  if (['jpg', 'jpeg', 'png', 'webp'].includes(e)) return done((await tools.find(t => t.id === 'img2pdf').run([f]))[0].blob)
+  if (['doc', 'ppt', 'pptx'].includes(e)) {
+    if (!desktop?.convertOfficeToPdf) throw new Error(`.${e} files can only be converted in the desktop app (with LibreOffice installed).`)
+    try { const r = await desktop.convertOfficeToPdf(f.name, new Uint8Array(await f.arrayBuffer())); return done(new Blob([r.bytes], { type: 'application/pdf' })) }
+    catch { throw new Error(`Converting .${e} files needs LibreOffice (free from libreoffice.org). Install it, then try again.`) }
+  }
+  let html, text
+  if (e === 'docx') {
+    const m = (await import('mammoth')).default, ab = await f.arrayBuffer()
+    if (desktop?.htmlToPdf) html = (await m.convertToHtml({ arrayBuffer: ab })).value
+    else text = (await m.extractRawText({ arrayBuffer: ab })).value
+  } else if (['xlsx', 'xls', 'csv'].includes(e)) {
+    const X = await import('xlsx'), wb = X.read(await f.arrayBuffer(), { type: 'array' })
+    html = wb.SheetNames.map(s => `<h3>${htmlEsc(s)}</h3>` + X.utils.sheet_to_html(wb.Sheets[s])).join('')
+    text = wb.SheetNames.map(s => s + '\n' + X.utils.sheet_to_csv(wb.Sheets[s])).join('\n\n')
+  } else if (e === 'txt') {
+    text = await f.text(); html = `<pre>${htmlEsc(text)}</pre>`
+  } else throw new Error(`Can't convert .${e} files to PDF.`)
+  if (desktop?.htmlToPdf) return done(new Blob([await desktop.htmlToPdf(`<!doctype html><meta charset="utf-8"><style>${DOC_CSS}</style>${html}`)], { type: 'application/pdf' }))
+  return done(await textToPdf(text))
+}
+
 // ---------- tool registry ----------
 // To add a tool: push an object here. The UI builds itself from it.
 const tools = [
+  {
+    id: 'topdf', icon: 'filePlus', tone: 1, name: 'Convert to PDF', desc: 'Word, Excel, images or text → PDF',
+    accept: '.docx,.doc,.xlsx,.xls,.csv,.txt,.jpg,.jpeg,.png,.webp,.ppt,.pptx', multiple: true, fields: [],
+    async run(files) {
+      const out = []
+      for (const f of files) { const p = await toPdf(f); out.push({ name: p.name, blob: p }) }
+      return out
+    }
+  },
   {
     id: 'merge', icon: 'merge', tone: 0, name: 'Merge PDF', desc: 'Combine several PDFs into one',
     accept: '.pdf', multiple: true, fields: [],
@@ -766,6 +821,7 @@ async function openViewer(name, file) {
   </div>`
   document.body.append(v)
   const q = s => v.querySelector(s), body = q('.vbody')
+  let convPdf = null // this file converted to PDF (non-PDF files), made on first use
   let pdf, zoom = 1.25, cur = 1, obs, tool = 'hand', color = '#e11d48', anns = [], hits = [], hi = -1, lastQ = '', sideInit = false
   const dims = [], texts = {}
   const pageEl = n => body.querySelector(`.vpage[data-n="${n}"]`)
@@ -939,11 +995,24 @@ async function openViewer(name, file) {
     }
     if (a === 'save') download(file, name)
     if (a === 'tools') {
-      const fit = tools.filter(t => t.accept.split(',').includes('.' + ext(name)))
-      if (!fit.length) return toast('No tools work on this file type yet.', 'info')
       const r = ev.target.closest('[data-v]').getBoundingClientRect()
       const curFile = new File([file], name, { type: file.type })
-      contextMenu(r.left, r.bottom + 6, fit.map(t => [t.name, t.icon, () => openTool(t, curFile)]))
+      const pdfTools = tools.filter(t => t.accept.split(',').includes('.pdf'))
+      if (isPdf) return contextMenu(r.left, r.bottom + 6, pdfTools.map(t => [t.name, t.icon, () => openTool(t, curFile)]))
+      // not a PDF: convert it (once) and run any PDF tool on the result
+      const asPdfFile = async () => {
+        if (!convPdf) { toast('Converting to PDF…', 'info'); convPdf = await toPdf(curFile) }
+        return convPdf
+      }
+      const guard = fn => async () => { try { await fn() } catch (e) { console.error(e); toast(e.message, 'error') } }
+      contextMenu(r.left, r.bottom + 6, [
+        ['Convert to PDF', 'filePlus', guard(async () => {
+          const p = await asPdfFile(); await saveFile(p); refresh()
+          toast(`Saved ${p.name} to your library`); openViewer(p.name, p)
+        })],
+        '-',
+        ...pdfTools.map(t => [t.name, t.icon, guard(async () => openTool(t, await asPdfFile()))])
+      ])
     }
     if (a === 'next') goto(cur + 1)
     if (a === 'prev') goto(cur - 1)

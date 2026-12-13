@@ -122,6 +122,23 @@ ipcMain.handle('office:convert-to-pdf', async (_event, payload) => {
   }
 })
 
+// HTML (from a Word/Excel/text preview) -> real PDF, using Chromium's print engine.
+ipcMain.handle('html:to-pdf', async (_event, html) => {
+  if (typeof html !== 'string' || html.length > 150 * 1024 * 1024) throw new Error('Document too large to convert.')
+  const folder = await fsp.mkdtemp(path.join(os.tmpdir(), 'pdf-station-'))
+  const win = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } })
+  try {
+    const file = path.join(folder, 'doc.html')
+    await fsp.writeFile(file, html, 'utf8')
+    await win.loadFile(file)
+    const pdf = await win.webContents.printToPDF({ pageSize: 'A4', printBackground: true })
+    return new Uint8Array(pdf)
+  } finally {
+    win.destroy()
+    await fsp.rm(folder, { recursive: true, force: true })
+  }
+})
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1400,
