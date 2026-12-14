@@ -180,6 +180,10 @@ async function toPdf(f) {
 // To add a tool: push an object here. The UI builds itself from it.
 const tools = [
   {
+    id: 'fill', icon: 'form', tone: 3, name: 'Fill PDF form', desc: 'Type into fields, tick boxes and sign',
+    accept: '.pdf', fields: [], form: true
+  },
+  {
     id: 'topdf', icon: 'filePlus', tone: 1, name: 'Convert to PDF', desc: 'Word, Excel, images or text → PDF',
     accept: '.docx,.doc,.xlsx,.xls,.csv,.txt,.jpg,.jpeg,.png,.webp,.ppt,.pptx', multiple: true, fields: [],
     async run(files) {
@@ -914,6 +918,11 @@ const RIBBON = [
     rb('zoomOut', 'Zoom out', 'data-v="out"', P), rb('zoomIn', 'Zoom in', 'data-v="in"', P), rb('fit', 'Fit width', 'data-v="fit"', P), rsep,
     rb('layers', 'Organize', 'data-v="pages"', P), rb('print', 'Print', 'data-v="print"', P), rb('search', 'Find', 'data-v="find"', P), rsep,
     rb('tools', 'All tools', 'data-v="tools"')]],
+  ['forms', 'Forms', P, () => [
+    `<button class="rbtn on" data-v="formtoggle" aria-pressed="true" data-tip="Show or hide the form fields">${icon('form', 22)}<span>Fill form</span></button>`,
+    rb('up', 'Previous field', 'data-v="ffprev"'), rb('down', 'Next field', 'data-v="ffnext"'), rb('eraser', 'Clear form', 'data-v="ffclear"'), rsep,
+    `<label class="rbtn" data-tip="Make the filled values permanent in the exported copy"><input type="checkbox" id="vFlat" checked><span>Flatten form</span></label>`, rsep,
+    rb('download', 'Download filled', 'data-v="ffdl"'), rb('save', 'Save to library', 'data-v="ffsave"')]],
   ['annotate', 'Annotate', P, () => [
     ...ANN_TOOLS.map(a => annBtn(a)), rsep,
     `<label class="rbtn">${''}<input type="color" id="vC" value="#e11d48" aria-label="Annotation colour"><span>Colour</span></label>`,
@@ -929,14 +938,15 @@ const RIBBON = [
 ]
 function ribbon() {
   let tab = localStorage.getItem('pdfstation.rtab') || 'home'
-  if (!RIBBON.some(r => r[0] === tab)) tab = 'home'
+  // Forms is revealed only when the open PDF actually has form fields.
+  if (tab === 'forms' || !RIBBON.some(r => r[0] === tab)) tab = 'home'
   return `<div class="ribbon">
-    <div class="rtabs" role="tablist"><button class="rfile" data-v="file" aria-haspopup="dialog">File</button>${RIBBON.map(([id, label, cls]) => `<button role="tab" class="${cls} ${id === tab ? 'on' : ''}" data-rtab="${id}" aria-selected="${id === tab}">${label}</button>`).join('')}</div>
-    ${RIBBON.map(([id, , cls, items]) => `<div class="rpanel" data-panel="${id}" ${cls ? 'data-pdfonly' : ''} role="toolbar" ${id === tab ? '' : 'hidden'}>${items().join('')}</div>`).join('')}
+    <div class="rtabs" role="tablist"><button class="rfile" data-v="file" aria-haspopup="dialog">File</button>${RIBBON.map(([id, label, cls]) => `<button role="tab" class="${cls} ${id === tab ? 'on' : ''}" data-rtab="${id}" aria-selected="${id === tab}"${id === 'forms' ? ' data-forms-tab hidden' : ''}>${label}</button>`).join('')}</div>
+    ${RIBBON.map(([id, , cls, items]) => `<div class="rpanel" data-panel="${id}" ${cls ? 'data-pdfonly' : ''} role="toolbar" ${id === 'forms' || id !== tab ? 'hidden' : ''}${id === 'forms' ? ' data-forms-panel' : ''}>${items().join('')}</div>`).join('')}
   </div>`
 }
 
-async function openViewer(name, file) {
+async function openViewer(name, file, opts = {}) {
   const isPdf = ext(name) === 'pdf', key = 'pdfstation.pos.' + name + '.' + file.size
   const v = h('div', 'viewer')
   v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', name)
@@ -945,6 +955,7 @@ async function openViewer(name, file) {
     ${ib('left', 'Back to Home (Esc)', 'data-v="close"')}
     <div class="brand"><img src="${LOGO}" alt=""></div>
     <span class="title" title="${esc(name)}">${esc(name)}</span>
+    <button class="fbadge" id="vFormBadge" data-v="showforms" hidden></button>
     <div class="vsearch pdf-only" hidden>${icon('search', 15, 'lead')}<input id="vQ" type="search" placeholder="Find in document (Ctrl+F)" aria-label="Find in document"><span id="vHits"></span>${ib('up', 'Previous match', 'data-v="sp"')}${ib('down', 'Next match (Enter)', 'data-v="sn"')}</div>
     <span class="sep pdf-only" hidden></span>
     ${ib('download', 'Download original', 'data-v="save"')}
@@ -978,6 +989,10 @@ async function openViewer(name, file) {
   let pdf, zoom = 1.25, cur = 1, obs, tool = 'hand', color = '#e11d48', anns = [], hits = [], hi = -1, lastQ = '', sideInit = false
   const hasUnsaved = () => anns.length > 0; unsaved.add(hasUnsaved)
   const dims = [], texts = {}
+  // fillable forms (AcroForm): scanned after the first page renders so opening stays fast
+  const fieldsByPage = new Map(), formNames = new Set(), formDefaults = new Map(), formValues = new Map(), formViewports = new Map()
+  let formMode = true, formDirty = false, formsFound = false, formsScanned = false, formScanPromise = null, formBusy = false
+  const hasFormUnsaved = () => formDirty; unsaved.add(hasFormUnsaved)
   const pageEl = n => body.querySelector(`.vpage[data-n="${n}"]`)
   const goto = n => { const el = pageEl(Math.min(Math.max(1, n), dims.length)); if (el) body.scrollTop = el.offsetTop - 12 }
 
@@ -1004,6 +1019,7 @@ async function openViewer(name, file) {
       body.append(el); obs.observe(el); paint(i + 1)
     })
     q('#vZoom').textContent = Math.round(zoom * 100) + '%'
+    renderFormLayers()
   }
   const setZoom = z => { const r = body.scrollTop / (body.scrollHeight || 1); zoom = Math.min(4, Math.max(.4, z)); build(); body.scrollTop = r * body.scrollHeight }
 
@@ -1085,6 +1101,355 @@ async function openViewer(name, file) {
     const t = hits[hi], el = pageEl(t.p); if (el) body.scrollTop = el.offsetTop + t.y * zoom - 120
   }
 
+  // ----- fillable forms (AcroForm) -----
+  const normOptions = options => (options || []).map(o => typeof o === 'string'
+    ? { value: o, label: o }
+    : { value: String(o.exportValue ?? o.displayValue ?? ''), label: String(o.displayValue ?? o.exportValue ?? '') })
+    .filter(o => o.value !== '')
+
+  function defaultFormValue(f, a) {
+    const raw = a.fieldValue !== undefined && a.fieldValue !== null ? a.fieldValue : a.defaultFieldValue
+    if (f.type === 'signature') return null
+    if (f.type === 'checkbox') {
+      // pdf.js reports a checked box as fieldValue === exportValue ("Off" when unchecked)
+      if (a.exportValue !== undefined && a.exportValue !== null) return String(raw) === String(a.exportValue)
+      const s = typeof raw === 'string' ? raw.toLowerCase() : raw
+      return !(raw === undefined || raw === null || raw === false || raw === '' || s === 'off')
+    }
+    if (f.type === 'list') return Array.isArray(raw) ? raw.map(String) : (raw == null || raw === '' ? [] : [String(raw)])
+    if (f.type === 'dropdown') return Array.isArray(raw) ? String(raw[0] ?? '') : raw == null ? '' : String(raw)
+    return raw == null ? '' : String(raw)
+  }
+
+  function updateFormBadge() {
+    const b = q('#vFormBadge'); if (!b) return
+    const n = formNames.size
+    b.textContent = `${n} field${n === 1 ? '' : 's'}`
+    b.hidden = !n
+  }
+
+  function revealForms() {
+    if (!formsFound) return
+    const tab = v.querySelector('[data-forms-tab]')
+    if (!tab) return
+    tab.hidden = false
+    updateFormBadge()
+    if (!tab.dataset.revealed && opts.fill) {
+      tab.dataset.revealed = '1'
+      tab.click()
+    }
+  }
+
+  function setFormMode(on) {
+    formMode = !!on
+    const b = v.querySelector('[data-v="formtoggle"]')
+    if (b) { b.classList.toggle('on', formMode); b.setAttribute('aria-pressed', formMode) }
+    renderFormLayers()
+  }
+
+  function syncField(name, except) {
+    const val = formValues.get(name)
+    v.querySelectorAll('.ff').forEach(w => {
+      if (w.dataset.field !== name) return
+      const el = w.querySelector('[data-ff]')
+      if (!el || el === except) return
+      if (el.type === 'checkbox') el.checked = !!val
+      else if (el.type === 'radio') el.checked = String(val) === String(el.dataset.rv)
+      else if (el.tagName === 'SELECT') {
+        if (el.multiple) {
+          const arr = Array.isArray(val) ? val.map(String) : (val == null || val === '' ? [] : [String(val)])
+          ;[...el.options].forEach(o => o.selected = arr.includes(o.value))
+        } else {
+          const sv = val == null ? '' : String(val)
+          if ([...el.options].some(o => o.value === sv)) el.value = sv
+        }
+      } else if (el.classList.contains('ffsig')) el._paintSig?.()
+      else if (document.activeElement !== el) el.value = val == null ? '' : String(val)
+    })
+  }
+
+  function makeFormField(f) {
+    const wrap = h('div', 'ff' + (f.readOnly ? ' ro' : '') + (f.required ? ' req' : ''))
+    wrap.style.left = f.xp + '%'; wrap.style.top = f.yp + '%'
+    wrap.style.width = f.wp + '%'; wrap.style.height = f.hp + '%'
+    wrap.dataset.field = f.name; wrap.dataset.type = f.type
+    wrap.title = f.name + (f.required ? ' (required)' : '')
+    const val = formValues.get(f.name)
+    const pageH = dims[f.page - 1]?.h || 0
+    wrap.style.fontSize = Math.max(9, Math.min(18, pageH * (f.hp / 100) * zoom * .55)) + 'px'
+
+    // Tab jumps between fields instead of leaving the page; Esc leaves the field (not the viewer).
+    const navKeys = e => {
+      if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); focusField(e.shiftKey ? -1 : 1) }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur() }
+    }
+
+    if (f.type === 'text') {
+      const el = f.multiline ? h('textarea') : h('input')
+      if (!f.multiline) el.type = 'text'
+      el.value = val == null ? '' : String(val)
+      el.readOnly = f.readOnly
+      if (f.maxLen > 0) el.maxLength = f.maxLen
+      el.style.textAlign = ['left', 'center', 'right'][f.align] || 'left'
+      el.dataset.ff = '1'; el.setAttribute('aria-label', f.name)
+      el.oninput = () => { formValues.set(f.name, el.value); formDirty = true; syncField(f.name, el) }
+      el.onkeydown = e => {
+        navKeys(e)
+        if (!e.defaultPrevented && e.key === 'Enter' && !f.multiline) { e.preventDefault(); focusField(1) }
+      }
+      wrap.append(el)
+    } else if (f.type === 'checkbox') {
+      wrap.classList.add('cbx')
+      const el = h('input'); el.type = 'checkbox'; el.checked = !!val
+      el.disabled = f.readOnly; el.dataset.ff = '1'; el.setAttribute('aria-label', f.name)
+      el.onchange = () => { formValues.set(f.name, el.checked); formDirty = true; syncField(f.name, el) }
+      el.onkeydown = navKeys
+      wrap.append(el)
+    } else if (f.type === 'radio') {
+      wrap.classList.add('rdo')
+      const el = h('input'); el.type = 'radio'; el.name = 'ffr-' + f.name
+      el.checked = String(val) === String(f.radioValue)
+      el.disabled = f.readOnly; el.dataset.ff = '1'; el.dataset.rv = f.radioValue
+      el.setAttribute('aria-label', f.name + ': ' + f.radioValue)
+      el.onchange = () => { formValues.set(f.name, f.radioValue); formDirty = true; syncField(f.name, el) }
+      el.onkeydown = navKeys
+      wrap.append(el)
+    } else if (f.type === 'dropdown' || f.type === 'list') {
+      const el = h('select')
+      if (f.type === 'list') {
+        el.multiple = !!f.multi
+        el.size = Math.min(6, Math.max(2, f.options.length || 2))
+      }
+      f.options.forEach(o => { const opt = h('option'); opt.value = o.value; opt.textContent = o.label; el.append(opt) })
+      if (f.type === 'list') {
+        const arr = Array.isArray(val) ? val.map(String) : (val == null || val === '' ? [] : [String(val)])
+        ;[...el.options].forEach(o => o.selected = arr.includes(o.value))
+      } else {
+        const sv = val == null ? '' : String(val)
+        el.value = sv
+        if (el.selectedIndex < 0 && sv) { const opt = h('option'); opt.value = sv; opt.textContent = sv; el.append(opt); el.value = sv }
+      }
+      el.disabled = f.readOnly; el.dataset.ff = '1'; el.setAttribute('aria-label', f.name)
+      el.onchange = () => {
+        const next = f.type === 'list' && el.multiple ? [...el.selectedOptions].map(o => o.value) : el.value
+        formValues.set(f.name, next); formDirty = true; syncField(f.name, el)
+      }
+      el.onkeydown = navKeys
+      wrap.append(el)
+    } else if (f.type === 'signature') {
+      wrap.classList.add('sig')
+      const btn = h('button', 'ffsig'); btn.type = 'button'; btn.disabled = f.readOnly
+      btn.dataset.ff = '1'; btn.onkeydown = navKeys
+      const paint = () => {
+        const sg = formValues.get(f.name)
+        btn.innerHTML = sg?.d ? `<img src="${sg.d}" alt="Visual signature">` : esc(f.readOnly ? 'Signature' : 'Sign')
+        btn.setAttribute('aria-label', (sg?.d ? 'Change' : 'Add') + ' visual signature for ' + f.name)
+      }
+      btn._paintSig = paint; paint()
+      btn.onclick = async () => {
+        const sg = await sigPad(); if (!sg) return
+        formValues.set(f.name, sg); formDirty = true; syncField(f.name, btn)
+      }
+      wrap.append(btn)
+    }
+    return wrap
+  }
+
+  function renderFormLayer(n) {
+    const page = pageEl(n); if (!page) return
+    page.querySelector('.flayer')?.remove()
+    if (!formMode) return
+    const fields = fieldsByPage.get(n); if (!fields || !fields.length) return
+    const layer = h('div', 'flayer')
+    fields.forEach(f => layer.append(makeFormField(f)))
+    page.append(layer)
+  }
+  function renderFormLayers() { dims.forEach((_, i) => renderFormLayer(i + 1)) }
+
+  function focusField(dir = 1) {
+    const els = [...v.querySelectorAll('.ff [data-ff]')].filter(el => !el.disabled)
+    if (!els.length) return
+    const i = els.indexOf(document.activeElement)
+    const n = i < 0 ? (dir > 0 ? 0 : els.length - 1) : (i + dir + els.length) % els.length
+    els[n].focus(); els[n].scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
+
+  function clearForm() {
+    if (!formNames.size) return
+    formValues.clear()
+    formDefaults.forEach((val, fieldName) => formValues.set(fieldName, Array.isArray(val) ? [...val] : val))
+    formDirty = false
+    renderFormLayers()
+    toast('Form cleared', 'info')
+  }
+
+  async function scanForms() {
+    for (let n = 1; n <= pdf.numPages; n++) {
+      if (!v.isConnected) return formNames.size
+      let page, anns = []
+      try {
+        page = await pdf.getPage(n)
+        anns = await page.getAnnotations({ intent: 'display' })
+      } catch (err) { console.warn('Could not read annotations on page', n, err); continue }
+      const vp = page.getViewport({ scale: 1 }), list = []
+      formViewports.set(n, vp)
+      for (const a of anns) {
+        if (a.subtype !== 'Widget' || !a.fieldName || a.pushButton) continue
+        const flags = a.annotationFlags || 0
+        if ((flags & 2) || (flags & 32)) continue // Hidden, NoView
+        let type = a.fieldType === 'Tx' ? 'text'
+          : a.fieldType === 'Btn' ? (a.radioButton ? 'radio' : a.checkBox ? 'checkbox' : null)
+          : a.fieldType === 'Ch' ? (a.combo ? 'dropdown' : 'list')
+          : a.fieldType === 'Sig' ? 'signature' : null
+        if (!type && a.checkBox) type = 'checkbox'
+        if (!type && a.radioButton) type = 'radio'
+        if (!type) continue
+        const rect = a.rect
+        if (!rect || rect.length < 4) continue
+        const [x1, y1] = vp.convertToViewportPoint(rect[0], rect[1])
+        const [x2, y2] = vp.convertToViewportPoint(rect[2], rect[3])
+        const x = Math.min(x1, x2), y = Math.min(y1, y2), w = Math.abs(x2 - x1), h = Math.abs(y2 - y1)
+        if (w < .5 || h < .5) continue
+        const f = {
+          name: a.fieldName, page: n, type,
+          xp: x / vp.width * 100, yp: y / vp.height * 100, wp: w / vp.width * 100, hp: h / vp.height * 100,
+          vx: x, vy: y, vw: w, vh: h,
+          readOnly: !!a.readOnly, required: !!a.required,
+          multiline: !!a.multiLine, maxLen: Number(a.maxLen) || 0, multi: !!a.multiSelect,
+          align: Number(a.textAlignment) || 0,
+          radioValue: a.buttonValue == null ? String(a.exportValue ?? '') : String(a.buttonValue),
+          options: normOptions(a.options)
+        }
+        list.push(f); formNames.add(f.name)
+        if (!formDefaults.has(f.name)) {
+          const d = defaultFormValue(f, a)
+          formDefaults.set(f.name, d)
+          formValues.set(f.name, Array.isArray(d) ? [...d] : d)
+        }
+      }
+      if (list.length) {
+        fieldsByPage.set(n, list)
+        if (!formsFound) { formsFound = true; revealForms() }
+        updateFormBadge(); renderFormLayer(n)
+      }
+    }
+    formsScanned = true
+    if (!formsFound) {
+      // No widgets: explain the most likely reasons instead of just showing an empty Forms tab.
+      let xfa = false, locked = ''
+      try {
+        const d = await loadLib(curFile())
+        const { PDFName } = await usePdfLib()
+        const acro = d.catalog.AcroForm()
+        xfa = !!(acro && acro.has(PDFName.of('XFA')))
+      } catch (err) { if (/password-protected/i.test(err.message)) locked = err.message }
+      if (opts.fill) toast(xfa
+        ? 'This PDF has an XFA form. Folio can display it, but cannot fill XFA forms — ask the sender for a standard PDF form.'
+        : locked || 'No fillable fields found. This PDF may be a scan — use Annotate instead.', 'info')
+    }
+    return formNames.size
+  }
+
+  async function drawFormSignatures(d) {
+    const pages = d.getPages()
+    for (const fs of fieldsByPage.values()) for (const f of fs) {
+      if (f.type !== 'signature') continue
+      const sig = formValues.get(f.name); if (!sig?.d) continue
+      const pg = pages[f.page - 1], vp = formViewports.get(f.page); if (!pg || !vp) continue
+      const rot = ((pg.getRotation().angle % 360) + 360) % 360
+      const ratio = sig.r || 1 / 3
+      let iw = f.vw, ih = iw * ratio
+      if (ih > f.vh) { ih = f.vh; iw = ih / ratio }
+      if (iw < .5 || ih < .5) continue
+      // Convert the widget's on-screen bottom-left corner to PDF space, then pre-rotate the
+      // image so it reads upright after the viewer applies the page's /Rotate.
+      const ix = f.vx + (f.vw - iw) / 2, iy = f.vy + (f.vh - ih) / 2
+      const [x, y] = vp.convertToPdfPoint(ix, iy + ih)
+      try {
+        const img = await d.embedPng(sig.d)
+        pg.drawImage(img, { x, y, width: iw, height: ih, rotate: degrees(rot) })
+      } catch (err) { console.warn('Could not draw a signature on page', f.page, err) }
+    }
+  }
+
+  async function filledBlob() {
+    const d = await loadLib(curFile())
+    const { PDFName, PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList, PDFSignature } = await usePdfLib()
+    const acro = d.catalog.AcroForm()
+    if (acro && acro.has(PDFName.of('XFA'))) throw new Error('This PDF uses an XFA form, which Folio cannot save. Ask the sender for a normal AcroForm or a flattened PDF.')
+    const form = d.getForm()
+    const flatEl = q('#vFlat')
+    let flatten = !flatEl || flatEl.checked
+    const sigFilled = [...fieldsByPage.values()].some(fs => fs.some(f => f.type === 'signature' && formValues.get(f.name)?.d))
+    if (sigFilled && !flatten) {
+      flatten = true
+      toast('Signatures are flattened so they show in any PDF viewer.', 'info')
+    }
+    for (const [fieldName, value] of formValues) {
+      const field = form.getFieldMaybe(fieldName); if (!field) continue
+      try {
+        if (field instanceof PDFTextField) field.setText(value == null ? '' : String(value))
+        else if (field instanceof PDFCheckBox) value ? field.check() : field.uncheck()
+        else if (field instanceof PDFRadioGroup) {
+          if (value != null && value !== '') {
+            const val = String(value), opts = field.getOptions()
+            if (opts.includes(val)) field.select(val)
+            else {
+              // pdf.js reports a radio widget's on-state ("0", "1", ...) while pdf-lib's
+              // select() wants the export option (/Opt) at the same position.
+              const on = field.acroField.getOnValues?.().map(n => n.decodeText()) || []
+              const i = on.indexOf(val)
+              if (i >= 0 && opts[i] !== undefined) field.select(opts[i])
+              else throw new Error(`Unknown radio option "${val}"`)
+            }
+          }
+        }
+        else if (field instanceof PDFDropdown) { if (value != null && value !== '') field.select(String(value)) }
+        else if (field instanceof PDFOptionList) {
+          const arr = Array.isArray(value) ? value.map(String).filter(Boolean) : (value == null || value === '' ? [] : [String(value)])
+          if (arr.length) field.select(arr)
+        }
+      } catch (err) { console.warn('Could not fill form field', fieldName, err) }
+    }
+    // Make sure the typed values are visible even in viewers that ignore NeedAppearances.
+    try { form.updateFieldAppearances() } catch (err) { console.warn('Could not update field appearances', err) }
+    if (flatten) {
+      // A visual signature is an image, not a digital signature: drop the field, flatten the
+      // rest, then draw the saved signature image over the widget area.
+      for (const field of form.getFields()) {
+        if (field instanceof PDFSignature) {
+          try { form.removeField(field) } catch (err) { console.warn('Could not remove signature field', err) }
+        }
+      }
+      try { form.flatten() } catch (err) { console.warn('Could not flatten every form field', err) }
+      await drawFormSignatures(d)
+    }
+    return asPdf(d)
+  }
+
+  async function exportForm(save) {
+    if (formBusy) return
+    formBusy = true
+    try {
+      if (formScanPromise) await formScanPromise
+      if (!formNames.size) return toast('No fillable fields found in this PDF.', 'info')
+      const blob = await filledBlob()
+      const outName = name.replace(/\.pdf$/i, '') + '-filled.pdf'
+      if (save) {
+        await saveDoc(new File([blob], outName, { type: 'application/pdf' }))
+        formDirty = false
+        toast('Saved a filled copy to your library')
+      } else {
+        download(blob, outName)
+        formDirty = false
+        toast('Filled PDF downloaded')
+      }
+    } catch (err) {
+      console.error(err)
+      toast(err.message || 'Could not save the filled PDF.', 'error')
+    } finally { formBusy = false }
+  }
+
   // ----- annotation tools -----
   const setTool = t => {
     tool = t; if (TCOL[t]) { color = TCOL[t]; q('#vC').value = color }
@@ -1131,7 +1496,7 @@ async function openViewer(name, file) {
   // ----- toolbar & keyboard -----
   const onKey = k => {
     if (!v.isConnected) return removeEventListener('keydown', onKey)
-    const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName), mod = k.ctrlKey || k.metaKey
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName), mod = k.ctrlKey || k.metaKey
     if (k.key === 'Escape' && !document.querySelector('.org,.overlay,.ctx,.bstage')) q('[data-v=close]').click()
     if (!isPdf) return
     if (mod && k.key === 'f') { k.preventDefault(); q('#vQ').focus(); q('#vQ').select() }
@@ -1153,6 +1518,7 @@ async function openViewer(name, file) {
   const runTool = async id => {
     try {
       const t = tools.find(x => x.id === id)
+      if (id === 'fill') return openFormPicker()
       if (id === 'topdf') {
         if (isPdf) return toast('This file is already a PDF.', 'info')
         const p = await asPdfFile(); await saveFile(p); refresh()
@@ -1173,9 +1539,16 @@ async function openViewer(name, file) {
     const tb = ev.target.closest('[data-tool]'); if (tb) return runTool(tb.dataset.tool)
     const t = ev.target.closest('[data-t]'); if (t) return setTool(t.dataset.t)
     const a = ev.target.closest('[data-v]')?.dataset.v; if (!a) return
+    if (a === 'formtoggle') return setFormMode(!formMode)
+    if (a === 'ffprev') return focusField(-1)
+    if (a === 'ffnext') return focusField(1)
+    if (a === 'ffclear') return clearForm()
+    if (a === 'ffdl' || a === 'ffsave') return exportForm(a === 'ffsave')
+    if (a === 'showforms') { setFormMode(true); v.querySelector('[data-forms-tab]')?.click(); return }
     if (a === 'close') {
-      if (anns.length && !(await confirmBox('Close and discard your annotations?', 'Discard', true))) return
-      unsaved.delete(hasUnsaved); obs && obs.disconnect(); pdf && pdf.destroy(); v.remove(); hideTip(); refresh()
+      const what = anns.length && formDirty ? 'annotations and form entries' : anns.length ? 'annotations' : formDirty ? 'form entries' : ''
+      if (what && !(await confirmBox(`Close and discard your ${what}?`, 'Discard', true))) return
+      unsaved.delete(hasUnsaved); unsaved.delete(hasFormUnsaved); obs && obs.disconnect(); pdf && pdf.destroy(); v.remove(); hideTip(); refresh()
     }
     if (a === 'save') download(file, name)
     if (a === 'edit') openDocEditor(name, file)
@@ -1200,7 +1573,7 @@ async function openViewer(name, file) {
     }
     if (a === 'tools') {
       const r = ev.target.closest('[data-v]').getBoundingClientRect()
-      const pdfTools = tools.filter(t => t.accept.split(',').includes('.pdf'))
+      const pdfTools = tools.filter(t => t.accept.split(',').includes('.pdf') && !t.form)
       contextMenu(r.left, r.bottom + 6, [
         ...(isPdf ? [] : [['Convert to PDF', 'filePlus', () => runTool('topdf')], '-']),
         ...pdfTools.map(t => [t.name, t.icon, () => runTool(t.id)])
@@ -1248,12 +1621,14 @@ async function openViewer(name, file) {
     if (isPdf) {
       pdf = await openPdf(file)
       for (let n = 1; n <= pdf.numPages; n++) { const vp = (await pdf.getPage(n)).getViewport({ scale: 1 }); dims.push({ w: vp.width, h: vp.height }) }
-      v.querySelectorAll('.pdf-only').forEach(el => el.hidden = false)
+      v.querySelectorAll('.pdf-only').forEach(el => { if (!el.hasAttribute('data-forms-tab') && !el.hasAttribute('data-forms-panel')) el.hidden = false })
       q('#vOf').textContent = '/ ' + pdf.numPages
       build(); initSide()
       const saved = Number(localStorage.getItem(key)) || 1
       if (saved > 1) goto(saved)
       body.focus()
+      // Scan after the first page is on screen: form controls appear as pages are read.
+      formScanPromise = scanForms().catch(err => { console.warn('Form scan failed:', err); return 0 })
       return
     }
     v.querySelectorAll('.pdf-only, [data-pdfonly]').forEach(el => el.remove())
@@ -1386,7 +1761,13 @@ async function openOrganizer(name, file) {
 // ==========================================
 // tools
 // ==========================================
+async function openFormPicker() {
+  const files = await pickFiles('.pdf', false)
+  if (files.length) openViewer(files[0].name, files[0], { fill: true })
+}
+
 async function openTool(t, preset) {
+  if (t.form) return openFormPicker()
   const lib = (await db.all()).filter(d => t.accept.split(',').includes('.' + ext(d.name)))
   let files = []
   const m = modal(`<h3>${toolTile(t, 18)}${t.name}</h3><div class="sub">${t.desc}</div>
@@ -1482,7 +1863,7 @@ function renderTools() {
   if (!list.length) grid.innerHTML = `<div class="empty">${icon('search', 32)}<span>No tools match "${esc(query)}".</span></div>`
   list.forEach(t => {
     const c = h('button', 'tool-card', `${toolTile(t)}<div><b>${t.name}</b><small>${t.desc}</small></div>`)
-    c.onclick = () => openTool(t); grid.append(c)
+    c.onclick = () => t.form ? openFormPicker() : openTool(t); grid.append(c)
   })
 }
 

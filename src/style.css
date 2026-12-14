@@ -212,6 +212,8 @@ body.dragging .drop-veil { display: grid; }
 .vhead { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 12px; background: var(--dark); color: var(--dark-text); flex: none; }
 .vhead .brand img { width: 28px; height: 28px; }
 .vhead .title { min-width: 0; max-width: 32vw; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fbadge { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; background: var(--dark-2); color: #fca5a5; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.fbadge:hover { background: #3a3a40; color: #fff; }
 .vhead .ibtn { color: #a1a1aa; }
 .vhead .ibtn:hover { background: var(--dark-2); color: #fff; }
 .vhead .btn { background: var(--dark-2); border-color: #3a3a40; color: var(--dark-text); }
@@ -238,6 +240,7 @@ body.dragging .drop-veil { display: grid; }
 .rbtn.on { background: var(--gold-soft); color: var(--gold-text); box-shadow: inset 0 0 0 1px var(--gold); }
 .rbtn.on .ic { color: var(--gold-text); }
 .rbtn input[type=color] { width: 22px; height: 22px; padding: 0; border: 2px solid var(--line-2); border-radius: 50%; background: none; cursor: pointer; overflow: hidden; }
+.rbtn input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--gold); cursor: pointer; }
 .rbtn input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
 .rbtn input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; }
 .rsep { width: 1px; flex: none; background: var(--line); margin: 4px 8px; }
@@ -269,9 +272,25 @@ body.dragging .drop-veil { display: grid; }
 .vbody { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 24px 24px 96px; background: var(--page-bg); }
 .vpage { position: relative; margin: 0 auto 16px; background: #fff; box-shadow: var(--shadow); }
 .vpage canvas.pc { display: block; width: 100%; height: 100%; }
-svg.ann { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-svg.ann.on { pointer-events: auto; cursor: crosshair; touch-action: none; }
+svg.ann { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+svg.ann.on { pointer-events: auto; cursor: crosshair; touch-action: none; z-index: 2; }
 .viewer.night .vpage canvas.pc { filter: invert(.92) hue-rotate(180deg) sepia(.15); }
+
+/* fillable PDF form fields, drawn over the page at the widget rectangles */
+.flayer { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.ff { position: absolute; pointer-events: auto; overflow: hidden; background: rgba(255, 255, 255, .94); border: 1px solid rgba(211, 47, 47, .45); border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .6); }
+.ff > input[type=text], .ff > textarea, .ff > select { display: block; width: 100%; height: 100%; padding: 0 4px; border: 0; outline: none; background: transparent; color: #111; resize: none; line-height: 1.2; }
+.ff > textarea { padding: 2px 4px; }
+.ff.cbx, .ff.rdo { display: grid; place-items: center; background: rgba(255, 255, 255, .9); }
+.ff.cbx input, .ff.rdo input { width: 70%; height: 70%; max-width: 18px; max-height: 18px; accent-color: var(--gold); cursor: pointer; }
+.ff.sig { background: rgba(253, 236, 236, .7); }
+.ffsig { display: grid; place-items: center; width: 100%; height: 100%; padding: 2px; color: var(--gold-text); font-size: 11px; font-weight: 600; }
+.ffsig:hover { background: rgba(211, 47, 47, .08); }
+.ffsig img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.ff.ro { background: rgba(245, 245, 246, .92); opacity: .9; }
+.ff.req::after { content: ''; position: absolute; top: 1px; right: 1px; width: 5px; height: 5px; border-radius: 50%; background: var(--gold); }
+.ff:focus-within { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold-soft); }
+.viewer.night .ff { background: rgba(255, 255, 255, .92); }
 
 /* floating page toolbar */
 .vfloat { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 2px; padding: 4px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 24px; box-shadow: var(--shadow-lg); }
@@ -351,6 +370,7 @@ svg.ann.on { pointer-events: auto; cursor: crosshair; touch-action: none; }
   .viewer { position: static; }
   .vbody { overflow: visible; padding: 0; background: #fff; }
   .vpage { box-shadow: none; page-break-after: always; margin: 0 auto; }
+  .flayer { display: none !important; } /* the PDF's own field appearances already print */
 }
 
 /* ===================== document editor ===================== */
