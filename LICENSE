@@ -1,0 +1,22 @@
+Copyright (c) 2026 Mohamed ASSAM. All rights reserved.
+
+This software and its source code, including the Folio name, logo and icons
+(the "Software"), are the property of Mohamed ASSAM.
+
+The source code is published on GitHub so that it can be viewed. Viewing it
+does not grant any license. Without prior written permission from the
+copyright holder, you may not:
+
+  - copy, modify, merge or create derivative works of the Software;
+  - publish, distribute, sublicense or sell the Software or any part of it;
+  - use the Folio name, logo or icons.
+
+Third-party libraries used by the Software (listed in package.json) remain
+under their own licenses.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.
+
+For permission requests, contact the copyright holder through
+https://github.com/medAssam

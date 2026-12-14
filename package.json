@@ -2,6 +2,8 @@
   "name": "pdf-station",
   "version": "1.0.0",
   "description": "Folio: read, sign, create and convert documents",
+  "author": "Mohamed ASSAM",
+  "license": "UNLICENSED",
   "productName": "Folio",
   "main": "electron/main.cjs",
   "private": true,
