@@ -510,3 +510,19 @@ button.brow:hover { background: var(--surface-2); }
 @media (max-width: 1100px) { .hero-art { display: none; } .feats { grid-template-columns: 1fr; } }
 img.auth-logo { background: none; border-radius: 12px; }
 .topbar .brand span { font-size: 19px; letter-spacing: -.01em; }
+
+/* editor: find & replace bar, table of contents */
+.efind { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); color: var(--muted); }
+.efind input[type=search], .efind input[type=text] { width: 220px; height: 32px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; outline: none; }
+.efind input:focus { border-color: var(--gold); }
+.efind .fn { min-width: 74px; font-size: 12px; }
+.efind .fsep { width: 1px; height: 22px; margin: 0 6px; background: var(--line); }
+.efind .btn { height: 32px; }
+.fcase { display: flex; align-items: center; gap: 6px; margin-left: 6px; font-size: 13px; color: var(--text); }
+.fcase input { accent-color: var(--gold); }
+.efind [data-f=close] { margin-left: auto; }
+::highlight(folio-find) { background: #ffe58a; color: inherit; }
+::highlight(folio-cur) { background: #ff8a65; color: #000; }
+.editor .sheet .toc { cursor: default; user-select: none; }
+.editor .sheet .toc a { cursor: pointer; }
+.editor .sheet .toc a:hover { color: #c62828; text-decoration: underline; }

@@ -1009,8 +1009,8 @@ async function openViewer(name, file, opts = {}) {
       const el = en.target
       if (en.isIntersecting && !el.dataset.done) {
         el.dataset.done = 1
-        const c = await renderPage(pdf, Number(el.dataset.n), Math.min(zoom * (devicePixelRatio || 1), 4))
-        c.className = 'pc'; el.prepend(c)
+        const c = await renderPage(pdf, Number(el.dataset.n), Math.min(zoom * (devicePixelRatio || 1), 4)).catch(() => { delete el.dataset.done })
+        if (c) { c.className = 'pc'; el.prepend(c) }
       }
     }), { root: body, rootMargin: '800px' })
     dims.forEach((d, i) => {
@@ -1048,7 +1048,8 @@ async function openViewer(name, file, opts = {}) {
       const el = en.target
       if (en.isIntersecting && !el.dataset.done) {
         el.dataset.done = 1; const n = Number(el.dataset.n)
-        el.prepend(await renderPage(pdf, n, 150 / dims[n - 1].w))
+        const c = await renderPage(pdf, n, 150 / dims[n - 1].w).catch(() => { delete el.dataset.done })
+        if (c) el.prepend(c)
       }
     }), { root: box, rootMargin: '300px' })
     dims.forEach((d, i) => {
@@ -1761,9 +1762,29 @@ async function openOrganizer(name, file) {
 // ==========================================
 // tools
 // ==========================================
+// Fill PDF form: pick a PDF from the library (like the other tools) or from the computer
 async function openFormPicker() {
-  const files = await pickFiles('.pdf', false)
-  if (files.length) openViewer(files[0].name, files[0], { fill: true })
+  const t = tools.find(x => x.id === 'fill'), lib = (await db.all()).filter(d => ext(d.name) === 'pdf')
+  const m = modal(`<h3>${toolTile(t, 18)}${t.name}</h3><div class="sub">Open a PDF that has fields to fill in.</div>
+    <button class="btn" id="fpUp">${icon('upload', 16)}Choose file from computer</button>
+    ${lib.length ? `<label>Or pick from your library</label><div class="picklist">${lib.map(d => `<label><input type="radio" name="fp" value="${d.id}"> ${esc(d.name)}</label>`).join('')}</div>` : ''}
+    <div class="error" id="fpErr" role="alert"></div>
+    <div class="row"><button class="btn" id="fpNo">Close</button><button class="btn primary" id="fpOk">Open</button></div>`)
+  const $ = s => m.box.querySelector(s)
+  $('#fpNo').onclick = m.close
+  $('#fpUp').onclick = async () => {
+    const files = await pickFiles('.pdf', false)
+    if (files.length) { m.close(); openViewer(files[0].name, files[0], { fill: true }) }
+  }
+  const open = async () => {
+    const id = Number(m.box.querySelector('[name=fp]:checked')?.value)
+    if (!id) return void ($('#fpErr').textContent = 'Pick a PDF first.')
+    const d = await db.get(id); m.close()
+    d.lastOpened = new Date().toISOString(); await db.put(d); refresh()
+    openViewer(d.name, d.file, { fill: true })
+  }
+  $('#fpOk').onclick = open
+  m.box.querySelectorAll('[name=fp]').forEach(i => i.ondblclick = open)
 }
 
 async function openTool(t, preset) {

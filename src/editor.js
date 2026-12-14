@@ -17,7 +17,10 @@ export const CONTENT_CSS = `
   ul, ol { margin: 0 0 8pt; padding-left: 24pt } img { max-width: 100%; height: auto }
   table { border-collapse: collapse; width: 100%; margin: 6pt 0 } td, th { border: 1px solid #999; padding: 4pt 6pt; vertical-align: top; min-width: 20px }
   a { color: #1a5fb4 } hr { border: 0; border-top: 1px solid #999; margin: 10pt 0 }
-  .pb { break-after: page; height: 0; margin: 0; border: 0 }`
+  .pb { break-after: page; height: 0; margin: 0; border: 0 }
+  .toc { margin: 0 0 14pt; padding: 8pt 0; border-top: 1px solid #ccc; border-bottom: 1px solid #ccc } .toc p { margin: 0 0 3pt }
+  .toc .toc-title { font-size: 14pt; font-weight: bold; margin-bottom: 6pt } .toc .toc-l2 { padding-left: 16pt } .toc .toc-l3 { padding-left: 32pt }
+  .toc a { color: inherit; text-decoration: none }`
 
 const mm2px = mm => mm * 96 / 25.4
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -66,8 +69,10 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
       ${group('Paragraph', [
         ib('ul', 'Bullets', 'data-c="insertUnorderedList"') + ib('ol', 'Numbering', 'data-c="insertOrderedList"') + ib('outdent', 'Decrease indent', 'data-c="outdent"') + ib('indent', 'Increase indent', 'data-c="indent"'),
         ib('alignL', 'Align left', 'data-c="justifyLeft"') + ib('alignC', 'Center', 'data-c="justifyCenter"') + ib('alignR', 'Align right', 'data-c="justifyRight"') + ib('alignJ', 'Justify', 'data-c="justifyFull"')])}
+      ${group('Editing', [ib('search', 'Find (Ctrl+F)', 'data-e="find"'), ib('replace', 'Replace (Ctrl+H)', 'data-e="replace"')])}
     </div>
     <div class="rpanel" data-epanel="insert" role="toolbar" hidden>
+      ${rb('toc', 'Contents', 'data-e="toc"')}<span class="rsep"></span>
       ${rb('image', 'Picture', 'data-e="image"')}${rb('table', 'Table', 'data-e="table"')}${rb('link', 'Link', 'data-e="link"')}<span class="rsep"></span>
       ${rb('header', 'Header', 'data-e="header"')}${rb('footer', 'Footer', 'data-e="footer"')}${rb('hash', 'Page numbers', 'data-e="pnum"')}<span class="rsep"></span>
       ${rb('pageBreak', 'Page break', 'data-e="pb"')}${rb('hr', 'Line', 'data-e="hr"')}${rb('calendar', 'Date', 'data-e="date"')}
@@ -78,6 +83,17 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
       <span class="rsep"></span>
       ${rb('portrait', 'Portrait', 'data-e="portrait"')}${rb('landscape', 'Landscape', 'data-e="landscape"')}
     </div>
+  </div>
+  <div class="efind" hidden role="search">
+    ${icon('search', 15)}<input id="fQ" type="search" placeholder="Find in document" aria-label="Find">
+    <span id="fN" class="fn"></span>
+    <button class="ebtn" data-f="prev" aria-label="Previous match" data-tip="Previous (Shift+Enter)">${icon('up', 16)}</button>
+    <button class="ebtn" data-f="next" aria-label="Next match" data-tip="Next (Enter)">${icon('down', 16)}</button>
+    <span class="fsep"></span>
+    <input id="fR" type="text" placeholder="Replace with" aria-label="Replace with">
+    <button class="btn" data-f="one">Replace</button><button class="btn" data-f="all">Replace all</button>
+    <label class="fcase"><input type="checkbox" id="fCase"> Match case</label>
+    <button class="ebtn" data-f="close" aria-label="Close find" data-tip="Close (Esc)">${icon('x', 16)}</button>
   </div>
   <div class="ebody"><div class="paper">
     <div class="hf hdr" contenteditable="plaintext-only" data-ph="Header: same on every page" aria-label="Header" hidden></div>
@@ -230,6 +246,93 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
       insertHtml(`<table><tbody>${`<tr>${'<td><br></td>'.repeat(c)}</tr>`.repeat(r)}</tbody></table><p><br></p>`)
     }
   }
+  // ---------- table of contents (rebuilt from the headings; refreshed before every save) ----------
+  function tocHtml() {
+    const hs = [...sheet.querySelectorAll('h1, h2, h3')].filter(h => !h.closest('.toc'))
+    hs.forEach(h => { if (!h.id) h.id = 'h-' + Math.random().toString(36).slice(2, 9) })
+    return `<p class="toc-title">Contents</p>${hs.length ? hs.map(h => `<p class="toc-l${h.tagName[1]}"><a href="#${h.id}">${esc(h.textContent.trim() || 'Untitled')}</a></p>`).join('')
+      : '<p><i>Add headings (Home &gt; Heading 1, 2 or 3), then update the contents.</i></p>'}`
+  }
+  function refreshToc() { sheet.querySelectorAll('.toc').forEach(t => t.innerHTML = tocHtml()) }
+  function insertToc() {
+    const old = sheet.querySelector('.toc')
+    if (old) { old.innerHTML = tocHtml(); changed(); return toast('Contents updated') }
+    insertHtml(`<div class="toc" contenteditable="false">${tocHtml()}</div><p><br></p>`)
+  }
+  sheet.addEventListener('click', e => { // links in the contents jump to the heading
+    const a = e.target.closest('.toc a'); if (!a) return
+    e.preventDefault(); sheet.querySelector(a.getAttribute('href'))?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  })
+
+  // ---------- find & replace (matches are shown with the CSS Highlight API, the text is not changed) ----------
+  const fbar = q('.efind'), fQ = q('#fQ'), fR = q('#fR')
+  let found = [], cur = -1, findTimer
+  function search(keep = false) {
+    const term = fQ.value, cs = q('#fCase').checked
+    found = []
+    if (term) {
+      const t = cs ? term : term.toLowerCase()
+      const walk = document.createTreeWalker(sheet, NodeFilter.SHOW_TEXT)
+      for (let n; (n = walk.nextNode());) {
+        if (n.parentElement.closest('.toc')) continue
+        const text = cs ? n.data : n.data.toLowerCase()
+        for (let i = text.indexOf(t); i >= 0; i = text.indexOf(t, i + t.length)) {
+          const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + t.length); found.push(r)
+        }
+      }
+    }
+    if (!keep || cur >= found.length) cur = found.length ? 0 : -1
+    paintFind()
+  }
+  function paintFind() {
+    if (window.CSS?.highlights) {
+      CSS.highlights.set('folio-find', new Highlight(...found))
+      CSS.highlights.set('folio-cur', new Highlight(...(cur >= 0 ? [found[cur]] : [])))
+    }
+    q('#fN').textContent = fQ.value ? (found.length ? `${cur + 1} of ${found.length}` : 'No results') : ''
+    if (cur >= 0) found[cur].startContainer.parentElement.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
+  const step = d => { if (!found.length) return; cur = (cur + d + found.length) % found.length; paintFind() }
+  function openFind(replace) {
+    fbar.hidden = false
+    const sel = getSelection().toString()
+    if (sel && !sel.includes('\n') && sel.length < 80) fQ.value = sel
+    ;(replace && fQ.value ? fR : fQ).focus(); fQ.select?.()
+    search()
+  }
+  function closeFind() {
+    fbar.hidden = true; found = []; cur = -1
+    CSS.highlights?.delete('folio-find'); CSS.highlights?.delete('folio-cur')
+    sheet.focus()
+  }
+  function replaceAt(r, text) {
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r)
+    document.execCommand('insertText', false, text) // keeps Undo working
+  }
+  function replaceOne() {
+    if (cur < 0) return
+    sheet.focus(); replaceAt(found[cur], fR.value); changed(); search(true); fR.focus()
+  }
+  function replaceAll() {
+    if (!found.length) return
+    const n = found.length
+    sheet.focus()
+    for (let i = found.length - 1; i >= 0; i--) replaceAt(found[i], fR.value) // last first: earlier positions stay valid
+    changed(); search(); fR.focus()
+    toast(`Replaced ${n} ${n === 1 ? 'match' : 'matches'}`)
+  }
+  fQ.addEventListener('input', () => search())
+  q('#fCase').addEventListener('change', () => search())
+  fbar.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault() })
+  fbar.addEventListener('click', e => {
+    const f = e.target.closest('[data-f]')?.dataset.f
+    if (f === 'next') step(1); if (f === 'prev') step(-1)
+    if (f === 'one') replaceOne(); if (f === 'all') replaceAll(); if (f === 'close') closeFind()
+  })
+  fQ.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1) } })
+  fR.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.ctrlKey ? replaceAll() : replaceOne() } })
+  sheet.addEventListener('input', () => { if (!fbar.hidden) { clearTimeout(findTimer); findTimer = setTimeout(() => search(true), 300) } })
+
   async function insertLink() {
     const text = range && !range.collapsed ? range.toString() : ''
     let url = await ask('Link address', 'https://')
@@ -279,6 +382,7 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
 
   // ---------- saving ----------
   function fullHtml() {
+    refreshToc()
     const [w, hh] = pageMm()
     return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(docName())}</title><style>
       @page { size: ${w}mm ${hh}mm; margin: ${MARGINS[layout.margin]}mm; ${marginBoxes()} } body { margin: 0 } ${CONTENT_CSS}</style></head>
@@ -317,6 +421,7 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
   async function saveWord() {
     const btn = q('[data-e=save]'); btn.disabled = true
     try {
+      refreshToc()
       const blob = await toDocx(sheet, layout, pageMm(), hf, zoom)
       const f = new File([blob], docName() + '.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
       await saveDoc(f); saved = f.name; cleanSaved(); toast(`Saved "${f.name}" to your library`)
@@ -350,7 +455,7 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
       saveAs: [
         { label: 'Word document (.docx)', desc: 'In your library; you can edit it again later', icon: 'fileType', run: saveWord },
         { label: 'PDF document (.pdf)', desc: 'In your library; ready to share or print', icon: 'fileText', run: savePdf },
-        { label: 'Download as Word', desc: 'Save a .docx on this computer', icon: 'download', run: async () => deps.download(await toDocx(sheet, layout, pageMm(), hf, zoom), docName() + '.docx') },
+        { label: 'Download as Word', desc: 'Save a .docx on this computer', icon: 'download', run: async () => { refreshToc(); deps.download(await toDocx(sheet, layout, pageMm(), hf, zoom), docName() + '.docx') } },
         { label: 'Plain text (.txt)', desc: 'Text only, no formatting', icon: 'fileText', run: () => deps.download(new Blob([sheet.innerText], { type: 'text/plain' }), docName() + '.txt') }],
       print: printDoc,
       exports: [],
@@ -366,6 +471,9 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
     if (a === 'pnum') { hf.pageNum = !hf.pageNum; syncHf(); changed() }
     if (a === 'pb') insertHtml('<div class="pb" contenteditable="false"></div><p><br></p>')
     if (a === 'hr') exec('insertHorizontalRule')
+    if (a === 'toc') insertToc()
+    if (a === 'find') openFind(false)
+    if (a === 'replace') openFind(true)
     if (a === 'date') exec('insertText', new Date().toLocaleDateString())
     if (a === 'portrait' || a === 'landscape') { layout.orient = a; applyLayout(); changed() }
     if (a === 'zin') setZoom(zoom + .1)
@@ -377,6 +485,9 @@ export function openEditor({ name = 'Untitled document', html = '' } = {}, deps)
     if (mod && k.key.toLowerCase() === 's') { k.preventDefault(); k.shiftKey ? savePdf() : saveWord() }
     if (mod && k.key.toLowerCase() === 'p') { k.preventDefault(); savePdf() }
     if (mod && k.key.toLowerCase() === 'y') { k.preventDefault(); exec('redo') }
+    if (mod && k.key.toLowerCase() === 'f') { k.preventDefault(); return openFind(false) }
+    if (mod && k.key.toLowerCase() === 'h') { k.preventDefault(); return openFind(true) }
+    if (k.key === 'Escape' && !fbar.hidden) { k.preventDefault(); return closeFind() }
     if (k.key === 'Escape' && !document.querySelector('.ctx')) close()
     if (k.key === 'Tab' && document.activeElement === sheet) {
       k.preventDefault()
@@ -446,6 +557,7 @@ async function toDocx(sheet, layout, [wMm, hMm], hf, zoom = 1) {
       } else if (n.nodeType === 1) {
         if (n.tagName === 'BR') out.push(new D.TextRun({ break: 1 }))
         else if (n.tagName === 'IMG') { const r = await imageRun(n); if (r) out.push(r) }
+        else if (n.tagName === 'A' && (n.getAttribute('href') || '').startsWith('#')) await runs(n, out, skipLists)
         else if (n.tagName === 'A' && n.href) out.push(new D.ExternalHyperlink({ link: n.href, children: (await runs(n)).map(r => r) }))
         else if (skipLists && /^(UL|OL)$/.test(n.tagName)) continue
         else await runs(n, out, skipLists)
