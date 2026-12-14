@@ -1913,3 +1913,22 @@ document.addEventListener('click', e => {
 go('dashboard')
 // optional sign-in loads after the app is on screen
 ;(window.requestIdleCallback || setTimeout)(() => import('./auth.js').catch(err => console.warn('Sign-in unavailable:', err)))
+
+// Files opened from Explorer (double-click / "Open with Folio"): keep them in the library and open the last one
+window.pdfStation?.onOpenFiles?.(async files => {
+  let last = null
+  for (const { name, bytes } of files) {
+    if (!CATS[ext(name)]) continue
+    const file = new File([bytes], name, { type: name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : '' })
+    try {
+      let doc = (await db.all()).find(d => d.name === name && d.size === file.size)
+      if (!doc) { await saveFile(file); doc = (await db.all()).filter(d => d.name === name && d.size === file.size).pop() }
+      if (doc) last = doc
+    } catch (e) { toast(e.message || 'Could not open ' + name, 'error') }
+  }
+  if (!last) return refresh()
+  document.querySelectorAll('.viewer').forEach(v => v.querySelector('[data-v=close]')?.click())
+  last.lastOpened = new Date().toISOString(); await db.put(last); refresh()
+  if (!document.querySelector('.viewer')) openViewer(last.name, last.file)
+  if (files.length > 1) toast(`Added ${files.length} files to your library`)
+})

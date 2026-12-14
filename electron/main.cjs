@@ -146,6 +146,24 @@ ipcMain.handle('html:to-pdf', async (_event, html, page) => {
   }
 })
 
+// Files opened from Explorer ("Open with Folio", double-click): Windows passes their paths on the command line
+const OPENABLE = ['.pdf', '.docx', '.doc', '.xlsx', '.xls', '.csv', '.pptx', '.ppt', '.txt', '.jpg', '.jpeg', '.png', '.webp']
+let pendingFiles = []
+const filesFrom = argv => argv.slice(app.isPackaged ? 1 : 2).filter(a => !a.startsWith('-') && OPENABLE.includes(path.extname(a).toLowerCase()))
+async function readFiles(paths) {
+  const out = []
+  for (const p of paths) {
+    try {
+      const st = await fsp.stat(p)
+      if (!st.isFile()) continue
+      if (st.size > 500 * 1024 * 1024) { dialog.showErrorBox('File too large', `${path.basename(p)} is larger than 500 MB.`); continue }
+      out.push({ name: path.basename(p), bytes: new Uint8Array(await fsp.readFile(p)) })
+    } catch (e) { dialog.showErrorBox('Could not open file', `${p}\n\n${e.message}`) }
+  }
+  return out
+}
+ipcMain.handle('files:pending', async () => { const p = pendingFiles; pendingFiles = []; return readFiles(p) })
+
 // The Windows buttons in the top bar follow the app theme (light / dark)
 ipcMain.on('titlebar:color', (e, color) => {
   const w = BrowserWindow.fromWebContents(e.sender)
@@ -246,13 +264,17 @@ else app.setPath('userData', path.join(app.getPath('appData'), 'PDF Station'))
 const primary = dev || app.requestSingleInstanceLock()
 if (!primary) app.quit()
 Menu.setApplicationMenu(null) // no File/Edit/View menu bar: the app has its own
-app.on('second-instance', () => {
+app.on('second-instance', async (_e, argv) => {
   const [w] = BrowserWindow.getAllWindows()
-  if (w) { if (w.isMinimized()) w.restore(); w.focus() }
+  if (!w) return
+  if (w.isMinimized()) w.restore(); w.focus()
+  const files = await readFiles(filesFrom(argv))
+  if (files.length) w.webContents.send('files:open', files)
 })
 
 app.whenReady().then(() => {
   if (!primary) return
+  pendingFiles = filesFrom(process.argv)
   createWindow()
 
   app.on('activate', () => {

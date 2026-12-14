@@ -57,7 +57,64 @@
       "languages": [
         "en-US"
       ]
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "pdf"
+        ],
+        "name": "PDF document",
+        "description": "PDF document",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "docx",
+          "doc"
+        ],
+        "name": "Word document",
+        "description": "Word document",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "xlsx",
+          "xls",
+          "csv"
+        ],
+        "name": "Spreadsheet",
+        "description": "Spreadsheet",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "pptx",
+          "ppt"
+        ],
+        "name": "Presentation",
+        "description": "Presentation",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "txt"
+        ],
+        "name": "Text file",
+        "description": "Text file",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "jpg",
+          "jpeg",
+          "png",
+          "webp"
+        ],
+        "name": "Image",
+        "description": "Image",
+        "role": "Editor"
+      }
+    ]
   },
   "devDependencies": {
     "@fontsource-variable/inter": "^5.3.2",
