@@ -1,5 +1,6 @@
 // One SVG icon set (lucide). Only the icons imported here are bundled.
 import {
+  TextCursorInput,
   House, LayoutGrid, Files, Star, Clock, FolderOpen, Search, Sun, Moon, User, Plus, X,
   ChevronLeft, ChevronRight, ChevronUp, ChevronDown, ZoomIn, ZoomOut, MoveHorizontal, PanelLeft, Download,
   Printer, Layers, Hand, Highlighter, Pencil, Square, Type, Signature, Eraser, Undo2, Save, Trash2,
@@ -15,6 +16,7 @@ const ICONS = {
   home: House, tools: LayoutGrid, files: Files, star: Star, clock: Clock, open: FolderOpen, search: Search,
   sun: Sun, moon: Moon, user: User, plus: Plus, x: X, left: ChevronLeft, right: ChevronRight, up: ChevronUp,
   down: ChevronDown, zoomIn: ZoomIn, zoomOut: ZoomOut, fit: MoveHorizontal, panel: PanelLeft, download: Download,
+  editText: TextCursorInput,
   print: Printer, layers: Layers, hand: Hand, highlight: Highlighter, pencil: Pencil, square: Square, type: Type,
   signature: Signature, eraser: Eraser, undo: Undo2, save: Save, trash: Trash2, rename: PenLine, rotate: RotateCw,
   copy: Copy, fileText: FileText, fileImage: FileImage, fileSheet: FileSpreadsheet, file: File, slides: Presentation,

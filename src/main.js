@@ -826,7 +826,10 @@ addEventListener('drop', e => {
 // viewer: zoom/fit, search, thumbnails, outline, night mode, resume page,
 // annotations (highlight, draw, box, text, signature, erase) + export
 // ==========================================
-const ANN_TOOLS = [['hand', 'hand', 'Scroll'], ['hl', 'highlight', 'Highlight'], ['ink', 'pencil', 'Draw'], ['rect', 'square', 'Box'], ['text', 'type', 'Add text'], ['sign', 'signature', 'Place signature'], ['erase', 'eraser', 'Erase']]
+const ANN_TOOLS = [['hand', 'hand', 'Scroll'], ['hl', 'highlight', 'Highlight'], ['ink', 'pencil', 'Draw'], ['rect', 'square', 'Box'], ['text', 'type', 'Add text'], ['sign', 'signature', 'Place signature'], ['erase', 'eraser', 'Erase'], ['edit', 'editText', 'Edit text']]
+// Fonts for edited PDF text: the closest standard PDF font (h = sans, t = serif, c = mono)
+const FAM = { h: 'Helvetica,Arial,sans-serif', t: '"Times New Roman",Times,serif', c: '"Courier New",Courier,monospace' }
+const STDF = { h: ['Helvetica', 'HelveticaOblique', 'HelveticaBold', 'HelveticaBoldOblique'], t: ['TimesRoman', 'TimesRomanItalic', 'TimesRomanBold', 'TimesRomanBoldItalic'], c: ['Courier', 'CourierOblique', 'CourierBold', 'CourierBoldOblique'] }
 const TCOL = { hl: '#ffe135', ink: '#e11d48', rect: '#e11d48', text: '#111111' }
 let annSeq = 0
 
@@ -836,6 +839,7 @@ function toSvg(a) {
   if (a.t === 'rect') return `<rect ${id} x="${a.x}" y="${a.y}" width="${a.w}" height="${a.h}" fill="none" stroke="${a.c}" stroke-width="2"/>`
   if (a.t === 'ink') return `<polyline ${id} points="${a.pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${a.c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
   if (a.t === 'text') return `<text ${id} fill="${a.c}" font-size="${a.sz}" font-family="Helvetica,Arial,sans-serif">${a.s.split('\n').map((l, i) => `<tspan x="${a.x}" y="${a.y + a.sz * (1 + 1.2 * i)}">${esc(l)}</tspan>`).join('')}</text>`
+  if (a.t === 'edit') return `<g ${id}><rect x="${a.bx}" y="${a.by}" width="${a.bw}" height="${a.bh}" fill="${a.bg}"/><text x="${a.x}" y="${a.y}" font-size="${a.sz}" fill="${a.c}" font-family='${FAM[a.f]}' font-weight="${a.b ? 700 : 400}" font-style="${a.i ? 'italic' : 'normal'}" style="white-space:pre">${esc(a.s)}</text></g>`
   if (a.t === 'sig') return `<image ${id} href="${a.d}" x="${a.x}" y="${a.y}" width="${a.w}" height="${a.h}"/>`
   return ''
 }
@@ -878,8 +882,16 @@ function sigPad() {
 
 // burn annotations into the PDF (handles rotated pages)
 async function annotatePdf(file, anns) {
-  const d = await loadLib(file), font = await d.embedFont(StandardFonts.Helvetica), pages = d.getPages(), imgs = {}
+  const d = await loadLib(file), font = await d.embedFont(StandardFonts.Helvetica), pages = d.getPages(), imgs = {}, fonts = {}
+  const safe = (f, s) => [...s].map(ch => { try { f.encodeText(ch); return ch } catch { return '?' } }).join('')
   for (const a of anns) {
+    if (a.t === 'edit') {
+      const pg = pages[a.p - 1], [rx, ry, rw, rh] = a.ur
+      pg.drawRectangle({ x: rx, y: ry, width: rw, height: rh, color: rgbOf(a.bg) })
+      const fk = STDF[a.f][(a.b ? 2 : 0) + (a.i ? 1 : 0)]
+      if (a.s.trim()) { const f = fonts[fk] = fonts[fk] || await d.embedFont(StandardFonts[fk]); pg.drawText(safe(f, a.s), { x: a.ux, y: a.uy, size: a.sz, font: f, color: rgbOf(a.c) }) }
+      continue
+    }
     const pg = pages[a.p - 1], { width: W, height: H } = pg.getSize(), rot = ((pg.getRotation().angle % 360) + 360) % 360
     const m = (x, y) => rot === 90 ? [y, x] : rot === 180 ? [W - x, y] : rot === 270 ? [W - y, H - x] : [x, H - y]
     const col = a.c && rgbOf(a.c)
@@ -911,10 +923,11 @@ const P = 'pdf-only'
 const rb = (name, label, attrs = '', cls = '') => `<button class="rbtn ${cls}" ${attrs} aria-label="${esc(label)}">${icon(name, 22)}<span>${esc(label)}</span></button>`
 const rt = (id, label) => { const t = tools.find(x => x.id === id); return rb(t.icon, label || t.name, `data-tool="${id}"`) }
 const rsep = '<span class="rsep"></span>'
+const SZ = `<label class="rbtn pdf-only" data-tip="Size of new text"><select class="vSz" aria-label="Text size">${[8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48].map(s => `<option${s === 14 ? ' selected' : ''}>${s}</option>`).join('')}</select><span>Text size</span></label>`
 const annBtn = ([t, i, n], label = n) => rb(i, label, `data-t="${t}" aria-pressed="${t === 'hand'}"`, (t === 'hand' ? 'on ' : '') + P)
 const RIBBON = [
   ['home', 'Home', '', () => [
-    rb('edit', 'Edit', 'data-v="edit"', 'editable'), annBtn(ANN_TOOLS[0]), annBtn(ANN_TOOLS[1]), annBtn(ANN_TOOLS[4], 'Typewriter'), annBtn(ANN_TOOLS[5], 'Signature'), rsep,
+    rb('edit', 'Edit', 'data-v="edit"', 'editable'), annBtn(ANN_TOOLS[0]), annBtn(ANN_TOOLS[7]), annBtn(ANN_TOOLS[1]), annBtn(ANN_TOOLS[4], 'Typewriter'), SZ, annBtn(ANN_TOOLS[5], 'Signature'), rsep,
     rb('zoomOut', 'Zoom out', 'data-v="out"', P), rb('zoomIn', 'Zoom in', 'data-v="in"', P), rb('fit', 'Fit width', 'data-v="fit"', P), rsep,
     rb('layers', 'Organize', 'data-v="pages"', P), rb('print', 'Print', 'data-v="print"', P), rb('search', 'Find', 'data-v="find"', P), rsep,
     rb('tools', 'All tools', 'data-v="tools"')]],
@@ -925,7 +938,7 @@ const RIBBON = [
     rb('download', 'Download filled', 'data-v="ffdl"'), rb('save', 'Save to library', 'data-v="ffsave"')]],
   ['annotate', 'Annotate', P, () => [
     ...ANN_TOOLS.map(a => annBtn(a)), rsep,
-    `<label class="rbtn">${''}<input type="color" id="vC" value="#e11d48" aria-label="Annotation colour"><span>Colour</span></label>`,
+    SZ, `<label class="rbtn">${''}<input type="color" id="vC" value="#e11d48" aria-label="Annotation colour"><span>Colour</span></label>`,
     rb('undo', 'Undo', 'data-v="undo"'), rb('penTool', 'New signature', 'data-v="sigpad"')]],
   ['page', 'Page', P, () => [
     rb('layers', 'Organize pages', 'data-v="pages"'), rsep,
@@ -988,7 +1001,9 @@ async function openViewer(name, file, opts = {}) {
   let convPdf = null // this file converted to PDF (non-PDF files), made on first use
   let pdf, zoom = 1.25, cur = 1, obs, tool = 'hand', color = '#e11d48', anns = [], hits = [], hi = -1, lastQ = '', sideInit = false
   const hasUnsaved = () => anns.length > 0; unsaved.add(hasUnsaved)
-  const dims = [], texts = {}
+  const dims = [], texts = {}, tcs = {}
+  let tsz = 14
+  const drawing = t => t !== 'hand' && t !== 'edit'
   // fillable forms (AcroForm): scanned after the first page renders so opening stays fast
   const fieldsByPage = new Map(), formNames = new Set(), formDefaults = new Map(), formValues = new Map(), formViewports = new Map()
   let formMode = true, formDirty = false, formsFound = false, formsScanned = false, formScanPromise = null, formBusy = false
@@ -1010,11 +1025,11 @@ async function openViewer(name, file, opts = {}) {
       if (en.isIntersecting && !el.dataset.done) {
         el.dataset.done = 1
         const c = await renderPage(pdf, Number(el.dataset.n), Math.min(zoom * (devicePixelRatio || 1), 4)).catch(() => { delete el.dataset.done })
-        if (c) { c.className = 'pc'; el.prepend(c) }
+        if (c) { c.className = 'pc'; el.prepend(c); if (tool === 'edit') textLayer(Number(el.dataset.n)) }
       }
     }), { root: body, rootMargin: '800px' })
     dims.forEach((d, i) => {
-      const el = h('div', 'vpage', `<svg class="ann${tool === 'hand' ? '' : ' on'}" viewBox="0 0 ${d.w} ${d.h}"></svg>`)
+      const el = h('div', 'vpage', `<svg class="ann${drawing(tool) ? ' on' : ''}" viewBox="0 0 ${d.w} ${d.h}"></svg>`)
       el.dataset.n = i + 1; el.style.width = d.w * zoom + 'px'; el.style.height = d.h * zoom + 'px'
       body.append(el); obs.observe(el); paint(i + 1)
     })
@@ -1455,10 +1470,135 @@ async function openViewer(name, file, opts = {}) {
   const setTool = t => {
     tool = t; if (TCOL[t]) { color = TCOL[t]; q('#vC').value = color }
     v.querySelectorAll('[data-t]').forEach(b => { b.classList.toggle('on', b.dataset.t === t); b.setAttribute('aria-pressed', b.dataset.t === t) })
-    body.querySelectorAll('svg.ann').forEach(s => s.classList.toggle('on', t !== 'hand'))
+    body.querySelectorAll('svg.ann').forEach(s => s.classList.toggle('on', drawing(t)))
+    v.classList.toggle('editing', t === 'edit')
+    if (t === 'edit') { body.querySelectorAll('.vpage').forEach(el => el.querySelector('canvas.pc') && textLayer(Number(el.dataset.n))); toast('Click any text on the page to change it. Press Enter when done.', 'info') }
+    else body.querySelectorAll('.tlayer').forEach(l => l.remove())
+  }
+  v.querySelectorAll('.vSz').forEach(s => s.onchange = e => { tsz = Number(e.target.value); v.querySelectorAll('.vSz').forEach(o => o.value = tsz) })
+
+  // ----- Edit text: the PDF's own text, line by line -----
+  async function lines(n) {
+    if (tcs[n]) return tcs[n]
+    const p = await pdf.getPage(n), vp = p.getViewport({ scale: 1 }), out = []
+    if (p.rotate % 360) return (tcs[n] = Object.assign(out, { rotated: true }))
+    const tc = await p.getTextContent(), real = id => { try { return p.commonObjs.has(id) ? p.commonObjs.get(id) : null } catch { return null } }
+    let L = null
+    for (const it of tc.items) {
+      if (!('str' in it)) continue
+      const [a, b, c, dd, x, y] = it.transform, fh = Math.abs(dd) || it.height
+      if (Math.abs(b) > .01 || Math.abs(c) > .01 || a <= 0 || !fh) { L = null; continue }
+      if (!it.str) { if (it.hasEOL) L = null; continue }
+      if (L && Math.abs(y - L.y) < fh * .3 && x >= L.x1 - fh * .5 && x - L.x1 < fh * 1.2) {
+        if (x - L.x1 > fh * .15 && !/\s$/.test(L.s) && !/^\s/.test(it.str)) L.s += ' '
+        L.s += it.str; L.x1 = Math.max(L.x1, x + it.width); L.fh = Math.max(L.fh, fh)
+      } else {
+        const st = tc.styles[it.fontName] || {}, fo = real(it.fontName) || {}, nm = (fo.name || '') + ' ' + (st.fontFamily || '')
+        L = { s: it.str, x, y, x1: x + it.width, fh, asc: st.ascent > 0 ? st.ascent : .8, desc: st.descent < 0 ? st.descent : -.2,
+          f: /mono|courier|consol/i.test(nm) ? 'c' : /times|serif|georgia|garamond|cambria|roman|minion/i.test(nm) && !/sans/i.test(nm) ? 't' : 'h',
+          b: !!fo.bold || !!fo.black || /bold|black|heavy|semibold/i.test(fo.name || ''), i: !!fo.italic || /italic|oblique/i.test(fo.name || '') }
+        out.push(L)
+      }
+      if (it.hasEOL) L = null
+    }
+    for (const l of out) {
+      l.s = l.s.replace(/\s+$/, ''); l.orig = l.s
+      const [vx, vy] = vp.convertToViewportPoint(l.x, l.y)
+      Object.assign(l, { vx, vy, vt: vy - l.asc * l.fh, vw: l.x1 - l.x, vh: (l.asc - l.desc) * l.fh })
+    }
+    return (tcs[n] = out)
+  }
+  // background and text colour of a line, read from the rendered page
+  function colours(n, L) {
+    const cv = pageEl(n)?.querySelector('canvas.pc'), hex = p => '#' + p.map(x => x.toString(16).padStart(2, '0')).join('')
+    if (!cv) return { bg: '#ffffff', c: '#000000' }
+    const k = cv.width / dims[n - 1].w, x0 = Math.max(0, Math.floor(L.vx * k) - 3), y0 = Math.max(0, Math.floor(L.vt * k) - 3)
+    const w = Math.max(1, Math.min(cv.width - x0, Math.ceil(L.vw * k) + 6)), hh = Math.max(1, Math.min(cv.height - y0, Math.ceil(L.vh * k) + 6))
+    const px = cv.getContext('2d').getImageData(x0, y0, w, hh).data, at = (x, y) => { const i = (y * w + x) * 4; return [px[i], px[i + 1], px[i + 2]] }
+    const cnt = new Map(), ring = []
+    for (let x = 0; x < w; x++) ring.push(at(x, 0), at(x, hh - 1))
+    for (let y = 0; y < hh; y++) ring.push(at(0, y), at(w - 1, y))
+    for (const p of ring) { const key = p.map(v => v >> 4).join(); const e = cnt.get(key) || { n: 0, p }; e.n++; cnt.set(key, e) }
+    const bg = [...cnt.values()].sort((a, b) => b.n - a.n)[0].p
+    let far = 0, tc = [0, 0, 0]
+    for (let y = 2; y < hh - 2; y++) for (let x = 2; x < w - 2; x++) { const p = at(x, y), dd = Math.abs(p[0] - bg[0]) + Math.abs(p[1] - bg[1]) + Math.abs(p[2] - bg[2]); if (dd > far) { far = dd; tc = p } }
+    return { bg: hex(bg), c: far > 60 ? hex(tc) : '#000000' }
+  }
+  async function textLayer(n) {
+    const el = pageEl(n); if (!el || el.querySelector('.tlayer')) return
+    const ls = await lines(n)
+    if (tool !== 'edit' || !el.isConnected || el.querySelector('.tlayer')) return
+    if (ls.rotated) return toast('Text on rotated pages cannot be edited yet.', 'info')
+    const d = dims[n - 1], lay = h('div', 'tlayer')
+    lay.style.cssText = `width:${d.w}px;height:${d.h}px;transform:scale(${zoom})`
+    ls.forEach((L, k) => {
+      const s = h('span', 'tl'), ed = anns.find(a => a.t === 'edit' && a.p === n && a.k === k)
+      s.dataset.k = k; s.dataset.n = n; s.textContent = ed ? ed.s : L.s; s.spellcheck = false
+      s.contentEditable = 'plaintext-only'; s.setAttribute('role', 'textbox'); s.setAttribute('aria-label', 'Edit text: ' + L.s)
+      s.style.cssText = `left:${L.vx}px;top:${L.vt}px;min-width:${L.vw}px;height:${L.vh}px;line-height:${L.vh}px;font-size:${L.fh}px;font-family:${FAM[L.f]};font-weight:${L.b ? 700 : 400};font-style:${L.i ? 'italic' : 'normal'}`
+      lay.append(s)
+    })
+    el.append(lay)
+  }
+  body.addEventListener('focusin', e => {
+    const s = e.target.closest?.('.tl'); if (!s) return
+    const n = Number(s.dataset.n), L = tcs[n][s.dataset.k]
+    if (!L.bg) Object.assign(L, colours(n, L))
+    s.classList.add('act'); s.style.background = L.bg; s.style.color = L.c
+  })
+  body.addEventListener('focusout', e => {
+    const s = e.target.closest?.('.tl'); if (!s) return
+    s.classList.remove('act'); s.style.background = s.style.color = ''
+    const n = Number(s.dataset.n), k = Number(s.dataset.k), L = tcs[n][k], txt = s.textContent.replace(/\n/g, ' ')
+    const old = anns.find(a => a.t === 'edit' && a.p === n && a.k === k)
+    if (old) anns = anns.filter(a => a !== old)
+    if (txt !== L.orig) anns.push({ id: old ? old.id : ++annSeq, t: 'edit', p: n, k, s: txt, f: L.f, b: L.b, i: L.i, sz: L.fh, bg: L.bg, c: L.c,
+      x: L.vx, y: L.vy, bx: L.vx - 1, by: L.vt - 1, bw: L.vw + 2, bh: L.vh + 2, ux: L.x, uy: L.y, ur: [L.x - 1, L.y + L.desc * L.fh - 1, L.vw + 2, L.vh + 2] })
+    paint(n)
+  })
+  body.addEventListener('keydown', e => {
+    const s = e.target.closest?.('.tl'); if (!s) return
+    e.stopPropagation()
+    if (e.key === 'Enter') { e.preventDefault(); s.blur() }
+    if (e.key === 'Escape') { e.preventDefault(); const n = Number(s.dataset.n), k = Number(s.dataset.k); s.textContent = anns.find(a => a.t === 'edit' && a.p === n && a.k === k)?.s ?? tcs[n][k].orig; s.blur() }
+  })
+
+  // ----- Typewriter: type straight on the page -----
+  function typeAt(n, x, y, old) {
+    const el = pageEl(n); if (!el) return
+    const sz = old ? old.sz : tsz, col = old ? old.c : color
+    const box = h('div', 'tbox'); box.contentEditable = 'plaintext-only'; box.setAttribute('role', 'textbox'); box.setAttribute('aria-label', 'Type text')
+    box.style.cssText = `left:${x * zoom}px;top:${y * zoom}px;font-size:${sz * zoom}px;color:${col}`
+    box.textContent = old ? old.s : ''
+    if (old) { anns = anns.filter(a => a !== old); paint(n) }
+    el.append(box)
+    requestAnimationFrame(() => { box.focus(); const r = document.createRange(); r.selectNodeContents(box); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r) })
+    const done = keep => {
+      if (!box.isConnected) return
+      const s = box.innerText.replace(/\n+$/, ''); box.remove()
+      if (!keep) { if (old) anns.push(old) } else if (s.trim()) anns.push({ id: old ? old.id : ++annSeq, t: 'text', p: n, x, y, s, c: col, sz })
+      paint(n)
+    }
+    box.addEventListener('blur', () => done(true))
+    box.addEventListener('keydown', k => {
+      k.stopPropagation()
+      if (k.key === 'Escape') { k.preventDefault(); if (old) done(false); else box.blur() }
+    })
+  }
+  // existing typed text: drag to move, click to change
+  function grabText(e, svg, n, a, pt) {
+    const [sx, sy] = pt(e), ox = a.x, oy = a.y; let moved = false
+    svg.setPointerCapture(e.pointerId)
+    const move = ev => { const [px, py] = pt(ev); if (Math.abs(px - sx) + Math.abs(py - sy) > 3) moved = true; if (moved) { a.x = ox + px - sx; a.y = oy + py - sy; paint(n) } }
+    const up = () => { svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', up); if (!moved) typeAt(n, a.x, a.y, a) }
+    svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', up)
   }
   q('#vC').oninput = e => color = e.target.value
-  const undo = () => { const a = anns.pop(); if (a) paint(a.p) }
+  const undo = () => {
+    const a = anns.pop(); if (!a) return
+    paint(a.p)
+    if (a.t === 'edit') { const s = pageEl(a.p)?.querySelector(`.tl[data-k="${a.k}"]`); if (s) s.textContent = tcs[a.p][a.k].orig }
+  }
   const outName = suffix => name.replace(/\.pdf$/i, '') + suffix + '.pdf'
 
   body.addEventListener('pointerdown', async e => {
@@ -1470,7 +1610,11 @@ async function openViewer(name, file, opts = {}) {
       const t = e.target.closest('[data-id]'); if (t) { anns = anns.filter(a => String(a.id) !== t.dataset.id); paint(n) }
       return
     }
-    if (tool === 'text') { const s = await ask('Add text', ''); if (s) { anns.push({ id: ++annSeq, t: 'text', p: n, x, y, s, c: color, sz: 14 }); paint(n) } return }
+    if (tool === 'text') {
+      e.preventDefault() // keep the focus in the new text box
+      const hit = e.target.closest('[data-id]'), old = hit && anns.find(a => String(a.id) === hit.dataset.id && a.t === 'text')
+      return old ? grabText(e, svg, n, old, pt) : typeAt(n, x, y)
+    }
     if (tool === 'sign') {
       const sg = getSig() || await sigPad(); if (!sg) return
       const w = 150, hgt = w * sg.r
@@ -1497,7 +1641,8 @@ async function openViewer(name, file, opts = {}) {
   // ----- toolbar & keyboard -----
   const onKey = k => {
     if (!v.isConnected) return removeEventListener('keydown', onKey)
-    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName), mod = k.ctrlKey || k.metaKey
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable, mod = k.ctrlKey || k.metaKey
+    if (document.activeElement.isContentEditable) return
     if (k.key === 'Escape' && !document.querySelector('.org,.overlay,.ctx,.bstage')) q('[data-v=close]').click()
     if (!isPdf) return
     if (mod && k.key === 'f') { k.preventDefault(); q('#vQ').focus(); q('#vQ').select() }
@@ -1547,7 +1692,7 @@ async function openViewer(name, file, opts = {}) {
     if (a === 'ffdl' || a === 'ffsave') return exportForm(a === 'ffsave')
     if (a === 'showforms') { setFormMode(true); v.querySelector('[data-forms-tab]')?.click(); return }
     if (a === 'close') {
-      const what = anns.length && formDirty ? 'annotations and form entries' : anns.length ? 'annotations' : formDirty ? 'form entries' : ''
+      const what = anns.length && formDirty ? 'changes and form entries' : anns.length ? 'changes' : formDirty ? 'form entries' : ''
       if (what && !(await confirmBox(`Close and discard your ${what}?`, 'Discard', true))) return
       unsaved.delete(hasUnsaved); unsaved.delete(hasFormUnsaved); obs && obs.disconnect(); pdf && pdf.destroy(); v.remove(); hideTip(); refresh()
     }
@@ -1603,11 +1748,12 @@ async function openViewer(name, file, opts = {}) {
       v.querySelectorAll('.vtabs button').forEach(b => b.classList.toggle('on', b.dataset.v === a))
     }
     if (a === 'export' || a === 'savecopy') {
-      if (!anns.length) return toast('Nothing to export yet. Add a highlight, drawing, text or signature first.', 'info')
+      if (!anns.length) return toast('Nothing to save yet. Edit some text, or add a highlight, drawing, text or signature first.', 'info')
+      const sfx = anns.some(x => x.t === 'edit') ? '-edited' : '-annotated'
       try {
         const blob = await annotatePdf(file, anns)
-        if (a === 'export') { download(blob, outName('-annotated')); toast('Annotated PDF downloaded') }
-        else { await saveFile(new File([blob], outName('-annotated'), { type: 'application/pdf' })); refresh(); toast('Saved a copy to your library') }
+        if (a === 'export') { download(blob, outName(sfx)); toast('PDF with your changes downloaded') }
+        else { await saveDoc(new File([blob], outName(sfx), { type: 'application/pdf' })); toast(`Saved ${outName(sfx)} to your library`) }
       } catch (e) { console.error(e); toast('Could not export: ' + e.message, 'error') }
     }
   }
